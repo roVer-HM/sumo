@@ -77,12 +77,6 @@ jobs:
         cmake --build jupedsim-build-${{ matrix.build_config }} -j4 --config ${{ matrix.build_config }}
         cmake --install jupedsim-build-${{ matrix.build_config }} --config ${{ matrix.build_config }}
 
-    - name: Building jupedsim Python module
-      run: |
-        cd jupedsim
-        python -m pip install -r requirements.txt
-        python -m pip install .
-
     - name: Uploading artifacts
       uses: actions/upload-artifact@v7
       with:
