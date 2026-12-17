@@ -30,6 +30,7 @@
 #include <netedit/templates.h>
 #include <netedit/tools/GNENetDiffTool.h>
 #include <utils/common/FileHelpers.h>
+#include <utils/common/StringUtils.h>
 #include <utils/foxtools/MFXMenuCheckIcon.h>
 #include <utils/gui/div/GUIDesigns.h>
 #include <utils/handlers/TemplateHandler.h>
@@ -937,6 +938,18 @@ GNEApplicationWindowHelper::EditMenuCommands::NetworkViewOptions::buildNetworkVi
                                   GUIIconSubSys::getIcon(GUIIcon::NETWORKMODE_CHECKBOX_BUBBLES),
                                   myApplicationWindow, MID_GNE_NETWORKVIEWOPTIONS_SHOWBUBBLES);
 
+    menuCheckShowPolygonSymbols = GUIDesigns::buildFXMenuCheckboxIcon(editMenu,
+                                  TL("Show polygon symbols"), "Alt+9", "",
+                                  GUIIconSubSys::getIcon(GUIIcon::NETWORKMODE_CHECKBOX_SHOWPOLYGONSYMBOLS),
+                                  myApplicationWindow, MID_GNE_NETWORKVIEWOPTIONS_SHOWPOLYGONSYMBOLS);
+    menuCheckShowPolygonSymbols->setCheck(TRUE);
+
+    menuCheckDrawFilledWalkingAreas = GUIDesigns::buildFXMenuCheckboxIcon(editMenu,
+                                      TL("Draw filled walkingareas"), "Alt+10", "",
+                                      GUIIconSubSys::getIcon(GUIIcon::NETWORKMODE_CHECKBOX_DRAWFILLEDWALKINGAREAS),
+                                      myApplicationWindow, MID_GNE_NETWORKVIEWOPTIONS_DRAWFILLEDWALKINGAREAS);
+    menuCheckDrawFilledWalkingAreas->setCheck(TRUE);
+
     // build separator
     separator = new FXMenuSeparator(editMenu);
 }
@@ -960,6 +973,8 @@ GNEApplicationWindowHelper::EditMenuCommands::NetworkViewOptions::hideNetworkVie
     menuCheckMoveElevation->hide();
     menuCheckChainEdges->hide();
     menuCheckAutoOppositeEdge->hide();
+    menuCheckShowPolygonSymbols->hide();
+    menuCheckDrawFilledWalkingAreas->hide();
     separator->hide();
 }
 
@@ -1026,6 +1041,14 @@ GNEApplicationWindowHelper::EditMenuCommands::NetworkViewOptions::updateShortcut
     }
     if (menuCheckShowJunctionBubble->shown()) {
         menuCheckShowJunctionBubble->setAccelText(("Alt+" + toString(index)).c_str());
+        index++;
+    }
+    if (menuCheckShowPolygonSymbols->shown()) {
+        menuCheckShowPolygonSymbols->setAccelText(("Alt+" + toString(index)).c_str());
+        index++;
+    }
+    if (menuCheckDrawFilledWalkingAreas->shown()) {
+        menuCheckDrawFilledWalkingAreas->setAccelText(("Alt+" + toString(index)).c_str());
         index++;
     }
 }
@@ -1301,7 +1324,7 @@ void
 GNEApplicationWindowHelper::EditMenuCommands::buildViewMenuCommands(FXMenuPane* editMenu) {
     // build rest of menu commands
     editViewScheme = GUIDesigns::buildFXMenuCommandShortcut(editMenu,
-                     TL("Edit Visualisation"), "F9", TL("Opens a dialog for editing visualization settings."),
+                     TL("Edit Visualization"), "F9", TL("Opens a dialog for editing visualization settings."),
                      GUIIconSubSys::getIcon(GUIIcon::COLORWHEEL), myApplicationWindow, MID_HOTKEY_F9_EDIT_VIEWSCHEME);
     editViewPort = GUIDesigns::buildFXMenuCommandShortcut(editMenu,
                    TL("Edit Viewport"), "Ctrl+I", TL("Opens a dialog for editing viewing area, zoom and rotation."),
@@ -2144,6 +2167,9 @@ GNEApplicationWindowHelper::WindowsMenuCommands::buildWindowsMenuCommands(FXMenu
     GUIDesigns::buildFXMenuCheckbox(windowsMenu,
                                     TL("Show Message Window"), TL("Toggle the Message Window on/off."),
                                     messageWindow, FXWindow::ID_TOGGLESHOWN);
+    GUIDesigns::buildFXMenuCommandShortcut(windowsMenu,
+                                           TL("Toggle Message Window and Status Line"), "Ctrl+Shift+W", TL("Show or hide both the Message Window and the Status Line."),
+                                           nullptr, myApplicationWindow, MID_HOTKEY_CTRL_SHIFT_W_TOGGLEMESSAGEWINDOW);
     new FXMenuSeparator(windowsMenu);
     GUIDesigns::buildFXMenuCommandShortcut(windowsMenu,
                                            TL("Clear Message Window"), "", TL("Clear the Message Window."),
@@ -2173,6 +2199,8 @@ GNEApplicationWindowHelper::HelpMenuCommands::buildHelpMenuCommands(FXMenuPane* 
                                            nullptr, myApplicationWindow, MID_TUTORIAL);
     GUIDesigns::buildFXMenuCommandShortcut(helpMenu, TL("Feedback"), "", TL("Open feedback channels."),
                                            nullptr, myApplicationWindow, MID_FEEDBACK);
+    GUIDesigns::buildFXMenuCommandShortcut(helpMenu, TL("News"), "", TL("Show the latest SUMO news."),
+                                           nullptr, myApplicationWindow, MID_NEWS);
     new FXMenuSeparator(helpMenu);
     GUIDesigns::buildFXMenuCommandShortcut(helpMenu, TL("About"), "F12", TL("About netedit."),
                                            GUIIconSubSys::getIcon(GUIIcon::NETEDIT_MINI), myApplicationWindow, MID_HOTKEY_F12_ABOUT);
@@ -2236,12 +2264,22 @@ GNEApplicationWindowHelper::GNESumoConfigHandler::loadSumoConfig() {
     // get options
     auto& neteditOptions = OptionsCont::getOptions();
     auto& sumoOptions = myApplicationWindow->getSumoOptions();
+    // get ignore flags before resetting
+    const bool ignoreAdditionals = neteditOptions.getBool("ignore.additionalelements");
+    const bool ignoreRoutes = neteditOptions.getBool("ignore.routeelements");
     // reset options
     sumoOptions.resetDefault();
     neteditOptions.resetDefault();
     // make all options writables
     sumoOptions.resetWritable();
     neteditOptions.resetWritable();
+    // restore flags
+    if (ignoreAdditionals) {
+        neteditOptions.set("ignore.additionalelements", "true");
+    }
+    if (ignoreRoutes) {
+        neteditOptions.set("ignore.routeelements", "true");
+    }
     // build parser
     XERCES_CPP_NAMESPACE::SAXParser parser;
     parser.setValidationScheme(XERCES_CPP_NAMESPACE::SAXParser::Val_Never);
@@ -2251,7 +2289,7 @@ GNEApplicationWindowHelper::GNESumoConfigHandler::loadSumoConfig() {
     try {
         parser.setDocumentHandler(&handler);
         parser.setErrorHandler(&handler);
-        parser.parse(XMLSubSys::transcodeToLocal(mySumoConfigFile).c_str());
+        parser.parse(StringUtils::transcodeLocal(mySumoConfigFile, true).c_str());
         // allow to load with invalid options
         if (handler.errorOccurred()) {
             WRITE_WARNING(TLF("There are invalid options in sumo configuration '%'.", mySumoConfigFile));
@@ -2272,8 +2310,12 @@ GNEApplicationWindowHelper::GNESumoConfigHandler::loadSumoConfig() {
         WRITE_ERROR(TLF("No network defined in sumo configuration '%'.", mySumoConfigFile));
         return false;
     }
-    neteditOptions.set("additional-files", sumoOptions.getString("additional-files"));
-    neteditOptions.set("route-files", sumoOptions.getString("route-files"));
+    if (!ignoreAdditionals) {
+        neteditOptions.set("additional-files", sumoOptions.getString("additional-files"));
+    }
+    if (!ignoreRoutes) {
+        neteditOptions.set("route-files", sumoOptions.getString("route-files"));
+    }
     return true;
 }
 
@@ -2302,7 +2344,7 @@ GNEApplicationWindowHelper::GNENetconvertConfigHandler::loadNetconvertConfig() {
     try {
         parser.setDocumentHandler(&handler);
         parser.setErrorHandler(&handler);
-        parser.parse(XMLSubSys::transcodeToLocal(myNetconvertConfigFile).c_str());
+        parser.parse(StringUtils::transcodeLocal(myNetconvertConfigFile, true).c_str());
         // allow to load with invalid options
         if (handler.errorOccurred()) {
             WRITE_WARNING(TLF("There are invalid options in netconvert configuration '%'.", myNetconvertConfigFile));
@@ -2333,13 +2375,20 @@ bool
 GNEApplicationWindowHelper::GNENeteditConfigHandler::loadNeteditConfig() {
     // get options
     auto& neteditOptions = OptionsCont::getOptions();
-    // before reset defaults, save ignore route and demand elements (because usually are loaded trought console)
-    const bool ignoreAdditionalElements = neteditOptions.getBool("ignore.additionalelements");
-    const bool ignoreRouteElements = neteditOptions.getBool("ignore.routeelements");
+    // get ignore flags before resetting
+    const bool ignoreAdditionals = neteditOptions.getBool("ignore.additionalelements");
+    const bool ignoreRoutes = neteditOptions.getBool("ignore.routeelements");
     // reset options
     neteditOptions.resetDefault();
     // make all options writables
     neteditOptions.resetWritable();
+    // restore flags
+    if (ignoreAdditionals) {
+        neteditOptions.set("ignore.additionalelements", "true");
+    }
+    if (ignoreRoutes) {
+        neteditOptions.set("ignore.routeelements", "true");
+    }
     // build parser
     XERCES_CPP_NAMESPACE::SAXParser parser;
     parser.setValidationScheme(XERCES_CPP_NAMESPACE::SAXParser::Val_Never);
@@ -2349,7 +2398,7 @@ GNEApplicationWindowHelper::GNENeteditConfigHandler::loadNeteditConfig() {
     try {
         parser.setDocumentHandler(&handler);
         parser.setErrorHandler(&handler);
-        parser.parse(XMLSubSys::transcodeToLocal(myNeteditConfigFile).c_str());
+        parser.parse(StringUtils::transcodeLocal(myNeteditConfigFile, true).c_str());
         // allow to load with invalid options
         if (handler.errorOccurred()) {
             WRITE_WARNING(TLF("There are invalid options in netedit configuration '%'.", myNeteditConfigFile));
@@ -2360,21 +2409,20 @@ GNEApplicationWindowHelper::GNENeteditConfigHandler::loadNeteditConfig() {
     }
     // relocate files
     neteditOptions.relocateFiles(myNeteditConfigFile);
+    // check if ignore additional or route files
+    neteditOptions.resetWritable();
+    if (ignoreAdditionals) {
+        neteditOptions.resetDefault("additional-files");
+    }
+    if (ignoreRoutes) {
+        neteditOptions.resetDefault("route-files");
+    }
     // configure files in bucket
     myApplicationWindow->getFileBucketHandler()->setDefaultFilenameFile(FileBucket::Type::NETEDIT_CONFIG, myNeteditConfigFile);
     myApplicationWindow->getFileBucketHandler()->setDefaultFilenameFile(FileBucket::Type::SUMO_CONFIG, neteditOptions.getString("sumocfg-file"));
     myApplicationWindow->getFileBucketHandler()->setDefaultFilenameFile(FileBucket::Type::NETWORK, neteditOptions.getString("sumo-net-file"));
     myApplicationWindow->getFileBucketHandler()->setDefaultFilenameFile(FileBucket::Type::TLS, neteditOptions.getString("tls-file"));
     myApplicationWindow->getFileBucketHandler()->setDefaultFilenameFile(FileBucket::Type::EDGETYPE, neteditOptions.getString("edgetypes-file"));
-    // restore ignores
-    neteditOptions.resetWritable();
-    // check if ignore additional or route files
-    if (ignoreAdditionalElements) {
-        neteditOptions.resetDefault("additional-files");
-    }
-    if (ignoreRouteElements) {
-        neteditOptions.resetDefault("route-files");
-    }
     return true;
 }
 
@@ -2653,13 +2701,13 @@ GNEApplicationWindowHelper::FileBucketHandler::updateOptions() {
         mySumoOptions.resetDefault("net-file");
     }
     // additional file (only netedit)
-    if (additional.size() > 0) {
+    if ((additional.size() > 0) && !myNeteditOptions.getBool("ignore.additionalelements")) {
         myNeteditOptions.set("additional-files", additional);
     } else {
         myNeteditOptions.resetDefault("additional-files");
     }
     // demand file (netedit)
-    if (demandFile.size() > 0) {
+    if ((demandFile.size() > 0) && !myNeteditOptions.getBool("ignore.routeelements")) {
         myNeteditOptions.set("route-files", demandFile);
     } else {
         myNeteditOptions.resetDefault("route-files");
@@ -2814,6 +2862,12 @@ GNEApplicationWindowHelper::toggleEditOptionsNetwork(GNEViewNet* viewNet, const 
     } else if (menuCheck == viewNet->getNetworkViewOptions().menuCheckShowJunctionBubble) {
         // Call manually onCmdToggleShowJunctionBubble
         viewNet->onCmdToggleShowJunctionBubbles(obj, sel, nullptr);
+    } else if (menuCheck == viewNet->getNetworkViewOptions().menuCheckShowPolygonSymbols) {
+        // Call manually onCmdToggleShowPolygonSymbols
+        viewNet->onCmdToggleShowPolygonSymbols(obj, sel, nullptr);
+    } else if (menuCheck == viewNet->getNetworkViewOptions().menuCheckDrawFilledWalkingAreas) {
+        // Call manually onCmdToggleDrawFilledWalkingAreas
+        viewNet->onCmdToggleDrawFilledWalkingAreas(obj, sel, nullptr);
     } else {
         return false;
     }

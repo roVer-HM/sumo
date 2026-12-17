@@ -54,14 +54,15 @@ For additional attributes see the table below.
 | withInternal   | bool                           | If set, junction internal edges/lanes will be written as well; *default: false*.                                                                                                                                                            |
 | maxTraveltime  | float (time)                   | The maximum traveltime in seconds to write if only very small movements occur; *default 100000*.                                                                                                                                            |
 | minSamples     | float (time)                   | The minimum total number of seconds vehicles have to be on the edge / lane to consider it non-empty; *default: \>0*.                                                                                                                        |
-| speedThreshold | float (m/s)                    | The maximum speed to consider a vehicle halting; *default 0.1*.                                                                                                                                                                             |
+| speedThreshold | float (m/s)                    | The maximum speed to consider a vehicle halting; *default 0.1*.        |
+| speedThresholdRelative | float                  | The maximum relative speed (vehSpeed / speedLimit) to consider a vehicle halting; *default 0*. <br>**Note:** When this is set, waitingTime may be larger than timeLoss |
 | vTypes         | string                         | space separated list of vehicle type ids to consider. If not given, all vTypes will be considered.                         |
 | trackVehicles  | bool                           | whether aggregation should be performed over all vehicles that entered the edge/lane in the aggregation interval                                                                                                                            |
 | detectPersons  | string list                    | whether pedestrians shall be recorded instead of vehicles. Allowed value is *walk*.<br>**Note:** further modes are planned           |
-| writeAttributes  | string list                  | list of attribute names that shall be written (defaults to all attribute)         |
+| writeAttributes  | string list                  | list of attribute names that shall be written (defaults to all attributes)         |
 | edges  | string list                  | restrict output to the given list of edge ids        |
 | edgesFile  | filename                 | restrict output to the given the list of edges given in file (either one edgeID per line or an id prefixed with 'edge:' as in a [selection file](../../Netedit/editModesCommon.md#selection_operations))        |
-| aggregate  | bool    | Whether the traffic statistic of all edges shall be aggregated into a single value (edge id will be `AGGREGATED`).  |
+| aggregate  | bool or "taz"    | Whether the traffic statistic of edges shall be aggregated. If set to "true" the data for all edges (potentially a subset configured with `edges` or `edgesFiles`) will be aggregated into a single value and the output edge id will be `AGGREGATED`). If set to "taz" then the statistics for all edges in a loaded TAZ will be aggregated into a single value and the output edge id will be the TAZ-id. This feature is also compatible with option **--junction-taz** to obtain aggregated output for every junction. |
 
 
 ### Simplified definition
@@ -174,12 +175,16 @@ The meanings of the written values are given in the following table.
 | laneChangedTo     | \#veh                | The number of vehicles that changed to this lane   |
 | vaporized         | \#veh                | The number of vehicles vaporized on this edge **(only present if \#veh \> 0)**        |
 | teleported        | \#veh                | The number of vehicles teleported from this edge **(only present if \#veh \> 0)**      |
-| flow               | \#veh/hour          | The number of vehicles passing this edge per hour. Vehicles that depart on this edge beyond position 0 or arrive before the end of the edge are fractionally disocunted |
+| flow              | \#veh/hour           | The number of vehicles passing this edge per hour. Vehicles that depart on this edge beyond position 0 or arrive before the end of the edge are fractionally discounted |
+| distance          | m                    | The total distance driven by (the front of) all vehicles |
 
 Please note that in the case of *edge* meandata both laneChanged entries
 are equal to the total number of lane changes on the edge. Furthermore
 each lane change is counted separately, that means if one vehicle
 changes from lane 1 to lane 3 it will generate two lane change counts.
+
+You can also add [emission](Lane-_or_Edge-based_Emissions_Measures.md) and [noise](Lane-_or_Edge-based_Noise_Measures.md)
+values directly in the same output by adding the needed attributes to the `writeAttributes`.
 
 ## How to aggregate / derive further values
 
@@ -204,6 +209,7 @@ denotes the length of the aggregation interval):
 - Traffic volume at the begin of the lane / edge (\#/h) = `3600 * entered / period`
 - Traffic volume at the end of the lane / edge (\#/h) = `3600 * left /  period`
 - Total distance travelled (m) = `speed * sampledSeconds`
+  - This is different from `distance` because a vehicle which is only partially on the edge (and not with its front) still counts.
 - Edge length = `sampledSeconds / period * 1000 / density`
 
 
@@ -260,7 +266,7 @@ vehicle only once but they include/exclude some special cases.
 ## Visualization / Plotting
 
 - [sumo-gui](../../sumo-gui.md#visualizing_edge-related_data) can load edgeData files and color network edges/lanes according to any of its attributes
-- [sumo-gui](../../sumo-gui.md#edgelane_visualisation_settings) can color edges/lanes by any of the attributes being collected while the simulation is running
+- [sumo-gui](../../sumo-gui.md#edgelane_visualization_settings) can color edges/lanes by any of the attributes being collected while the simulation is running
 - [netedit](../../Netedit/editModesData.md) can be used to load/view/edit edgeData files
 - The [mpl_dump_onNet.py](../../Tools/Visualization.md#mpl_dump_onnetpy)
   script can display values of this output as a colored net (and

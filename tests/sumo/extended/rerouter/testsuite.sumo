@@ -17,6 +17,9 @@ optimizeStops
 closingLaneReroute
 routeProb
 
+# test viaProbReroute
+viaProb
+
 # circular route tests
 cyclic_route
 
@@ -66,6 +69,12 @@ closing_keep_route_stop
 
 # vehicle should keep stop after reroute even if it requires a detour
 closing_keep_stop_detour
+
+# see #18263
+closing_increase_permissions
+
+# see #18262
+closing_default_permissions
 
 # the route is terminated on an edge, which the vehicle already passed
 terminateRoute_on_jumped_edge

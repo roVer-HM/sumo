@@ -18,6 +18,8 @@
 // Representation of vehicles in netedit
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <microsim/devices/MSDevice_BTreceiver.h>
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/changes/GNEChange_DemandElement.h>
@@ -63,7 +65,7 @@ GNEVehicle::GNESingleVehiclePopupMenu::GNESingleVehiclePopupMenu(GNEVehicle* veh
     GUIGLObjectPopupMenu(app, parent, vehicle),
     myVehicle(vehicle) {
     // build common options
-    vehicle->buildPopUpMenuCommonOptions(this, app, vehicle->myNet->getViewNet(), vehicle->getTagProperty()->getTag(), vehicle->isAttributeCarrierSelected());
+    vehicle->buildPopUpMenuCommonOptions(this, app, vehicle->myNet->getViewNet(), vehicle->getTagProperty()->getTag(), vehicle->isAttributeCarrierSelected(), vehicle->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // route length
     vehicle->buildMenuCommandRouteLength(this);
     // add transform functions only in demand mode
@@ -185,7 +187,7 @@ GNEVehicle::GNESelectedVehiclesPopupMenu::GNESelectedVehiclesPopupMenu(GNEVehicl
     mySelectedVehicles(selectedVehicle),
     myVehicleTag(vehicle->getTagProperty()->getTag()) {
     // build common options
-    vehicle->buildPopUpMenuCommonOptions(this, app, vehicle->myNet->getViewNet(), vehicle->getTagProperty()->getTag(), vehicle->isAttributeCarrierSelected());
+    vehicle->buildPopUpMenuCommonOptions(this, app, vehicle->myNet->getViewNet(), vehicle->getTagProperty()->getTag(), vehicle->isAttributeCarrierSelected(), vehicle->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // route length
     vehicle->buildMenuCommandRouteLength(this);
     // add transform functions only in demand mode
@@ -602,7 +604,7 @@ GNEVehicle::writeDemandElement(OutputDevice& device) const {
         device.writeAttr(SUMO_ATTR_TO_JUNCTION, getParentJunctions().back()->getID());
     }
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     // write route elements associated to this vehicle (except for calibrator FLows)
     if ((getChildDemandElements().size() > 0) && !myTagProperty->isCalibrator()) {
         if (getChildDemandElements().front()->getTagProperty()->getTag() == GNE_TAG_ROUTE_EMBEDDED) {
@@ -987,7 +989,7 @@ GNEVehicle::computePathElement() {
         // calculate path
         myNet->getDemandPathManager()->calculatePath(this, getVClass(), getParentJunctions().front(), getParentJunctions().back());
     } else if (myTagProperty->vehicleEdges()) {
-        // save edges in wich this vehicle has to stop
+        // save edges in which this vehicle has to stop
         std::vector<GNEEdge*> edgeStops;
         // iterate over child demand elements
         for (const auto& demandElement : getChildDemandElements()) {
@@ -1162,7 +1164,7 @@ GNEVehicle::drawLanePartialGL(const GUIVisualizationSettings& s, const GNESegmen
                     // Set person plan color
                     GLHelper::setColor(pathColor);
                     // resolution of drawn circle depending of the zoom (To improve smoothness)
-                    GLHelper::drawFilledCircleDetailled(d, GNEMoveElementVehicle::arrivalPositionDiameter);
+                    GLHelper::drawFilledCircleDetailed(d, GNEMoveElementVehicle::arrivalPositionDiameter);
                     // pop draw matrix
                     GLHelper::popMatrix();
                 }
@@ -1365,7 +1367,11 @@ GNEVehicle::getAttribute(SumoXMLAttr key) const {
             return vtypeid;
         case SUMO_ATTR_COLOR:
             if (wasSet(VEHPARS_COLOR_SET)) {
-                return toString(color);
+                if (color.isRandom()) {
+                    return "random";
+                } else {
+                    return toString(color);
+                }
             } else {
                 return myTagProperty->getDefaultStringValue(SUMO_ATTR_COLOR);
             }

@@ -35,14 +35,14 @@
 #include <utils/common/StringUtils.h>
 #include <utils/common/MsgHandler.h>
 #include <utils/common/UtilExceptions.h>
-#include <utils/common/SystemFrame.h>
+#include <utils/sysframe/SystemFrame.h>
 #include <utils/common/RandHelper.h>
 #include <utils/common/ToString.h>
 #include <utils/vehicle/SUMORouteHandler.h>
 #ifdef HAVE_FOX
 #include <utils/foxtools/MsgHandlerSynchronized.h>
 #endif
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/options/Option.h>
 #include <utils/options/OptionsCont.h>
 #include <utils/options/OptionsIO.h>
@@ -51,6 +51,7 @@
 #include <utils/router/AStarRouter.h>
 #include <utils/router/CHRouter.h>
 #include <utils/router/CHRouterWrapper.h>
+#include <utils/router/CCHRouter.h>
 #include <utils/vehicle/SUMOVehicleParserHelper.h>
 #include <utils/xml/XMLSubSys.h>
 #include <router/ROFrame.h>
@@ -58,12 +59,16 @@
 #include <router/RONet.h>
 #include <router/ROEdge.h>
 #include "RODUAEdgeBuilder.h"
+#include <router/ROLane.h>
+#include <router/RONode.h>
+#include <router/ROCCHMetrics.h>
 #include "RODUAFrame.h"
 
 
 // ===========================================================================
 // functions
 // ===========================================================================
+
 /* -------------------------------------------------------------------------
  * data processing methods
  * ----------------------------------------------------------------------- */
@@ -106,16 +111,27 @@ computeRoutes(RONet& net, ROLoader& loader, OptionsCont& oc) {
     const double priorityFactor = oc.getFloat("weights.priority-factor");
     const SUMOTime begin = string2time(oc.getString("begin"));
     const SUMOTime end = oc.isDefault("end") ? SUMOTime_MAX : string2time(oc.getString("end"));
-    DijkstraRouter<ROEdge, ROVehicle>::Operation op = &ROEdge::getTravelTimeStatic;
+    DijkstraRouter<ROEdge, ROVehicle>::Operation op = ttFunction;
+    if (measure == "traveltime") {
+        if (priorityFactor != 0) {
+            if (ROEdge::initPriorityFactor(priorityFactor)) {
+                if (gWeightsRandomFactor > 0) {
+                    op = &ROEdge::getTravelTimeStaticPriorityFactorRandomized;
+                } else {
+                    op = &ROEdge::getTravelTimeStaticPriorityFactor;
+                }
+            }
+        }
+    }
 
     if (oc.isSet("restriction-params") &&
             (routingAlgorithm == "CH" || routingAlgorithm == "CHWrapper")) {
         throw ProcessError(TLF("Routing algorithm '%' does not support restriction-params", routingAlgorithm));
     }
 
-    if (measure == "traveltime" && priorityFactor == 0) {
+    if (measure == "traveltime") {
         if (routingAlgorithm == "dijkstra") {
-            router = new DijkstraRouter<ROEdge, ROVehicle>(ROEdge::getAllEdges(), oc.getBool("ignore-errors"), ttFunction, nullptr, false, nullptr, net.hasPermissions(), oc.isSet("restriction-params"));
+            router = new DijkstraRouter<ROEdge, ROVehicle>(ROEdge::getAllEdges(), oc.getBool("ignore-errors"), op, nullptr, false, nullptr, net.hasPermissions(), oc.isSet("restriction-params"));
         } else if (routingAlgorithm == "astar") {
             typedef AStarRouter<ROEdge, ROVehicle, ROMapMatcher> AStar;
             std::shared_ptr<const AStar::LookupTable> lookup;
@@ -139,21 +155,51 @@ computeRoutes(RONet& net, ROLoader& loader, OptionsCont& oc) {
                 lookup = std::make_shared<const AStar::LMLT>(oc.getString("astar.landmark-distances"), ROEdge::getAllEdges(), &forward, &backward, &defaultVehicle,
                          oc.isSet("astar.save-landmark-distances") ? oc.getString("astar.save-landmark-distances") : "", oc.getInt("routing-threads"), mapMatcher);
             }
-            router = new AStar(ROEdge::getAllEdges(), oc.getBool("ignore-errors"), ttFunction, lookup, net.hasPermissions(), oc.isSet("restriction-params"));
+            router = new AStar(ROEdge::getAllEdges(), oc.getBool("ignore-errors"), op, lookup, net.hasPermissions(), oc.isSet("restriction-params"));
         } else if (routingAlgorithm == "CH" && !net.hasPermissions() && !gRoutingPreferences && !net.hasSpeedRestrictions()) {
             const SUMOTime weightPeriod = (oc.isSet("weight-files") ?
                                            string2time(oc.getString("weight-period")) :
                                            SUMOTime_MAX);
             router = new CHRouter<ROEdge, ROVehicle>(
-                ROEdge::getAllEdges(), oc.getBool("ignore-errors"), ttFunction, SVC_IGNORING, weightPeriod, net.hasPermissions(), oc.isSet("restriction-params"));
+                ROEdge::getAllEdges(), oc.getBool("ignore-errors"), op, SVC_IGNORING, weightPeriod, net.hasPermissions(), oc.isSet("restriction-params"));
         } else if (routingAlgorithm == "CHWrapper" || routingAlgorithm == "CH") {
             // use CHWrapper instead of CH if the net has permissions, preferences or speed restriction
             const SUMOTime weightPeriod = (oc.isSet("weight-files") ?
                                            string2time(oc.getString("weight-period")) :
                                            SUMOTime_MAX);
             router = new CHRouterWrapper<ROEdge, ROVehicle>(
-                ROEdge::getAllEdges(), oc.getBool("ignore-errors"), ttFunction,
+                ROEdge::getAllEdges(), oc.getBool("ignore-errors"), op,
                 begin, end, weightPeriod, net.hasPermissions(), oc.getInt("routing-threads"));
+        } else if (routingAlgorithm == "CCH") {
+            // One weight-independent hierarchy over the union graph; one
+            // customized metric per (vehicle type, weight period), built
+            // lazily on first query (see ROCCHMetrics.h). With
+            // time-dependent weight files this follows CHRouterWrapper's
+            // per-period semantics, but repeats only the metric
+            // customization, never the topology build.
+            // Because the metrics are keyed by vehicle type, the type and
+            // class specific routing preferences of the effort function are
+            // captured exactly. weights.random-factor freezes one random
+            // realization into each metric, the same approximation
+            // CHRouterWrapper makes when building its hierarchies.
+            const bool hasWeights = oc.isSet("weight-files") || oc.isSet("lane-weight-files");
+            const SUMOTime weightPeriod = hasWeights ? string2time(oc.getString("weight-period")) : SUMOTime_MAX;
+            // Process-lifetime singletons: the topology and metric store are
+            // shared by every router clone until duarouter exits.
+            ROCCHGraph* cchGraph = new ROCCHGraph(ROEdge::getAllEdges());
+            ROCCHMetrics::init(cchGraph, op, begin, weightPeriod);
+            SUMOAbstractRouter<ROEdge, ROVehicle>* fallback = new AStarRouter<ROEdge, ROVehicle, ROMapMatcher>(
+                ROEdge::getAllEdges(), oc.getBool("ignore-errors"), op,
+                nullptr, net.hasPermissions(), oc.isSet("restriction-params"));
+            // restriction-params are handled natively: each distinct
+            // restriction profile gets its own masked metric (see
+            // ROCCHMetrics::get); the period-end hook lets queries whose
+            // trip crosses a weight-period boundary re-query on the next
+            // period's metric.
+            router = new CCHRouter<ROEdge, ROVehicle, ROCCHGraph>(
+                cchGraph, &ROCCHMetrics::get, op,
+                oc.getBool("ignore-errors"), fallback,
+                hasWeights ? &ROCCHMetrics::periodEnd : nullptr);
         } else if (routingAlgorithm == "arcflag") {
             /// @brief The number of levels in the k-d tree partition
             constexpr auto NUMBER_OF_LEVELS = 5; //or 4 or 8
@@ -165,14 +211,10 @@ computeRoutes(RONet& net, ROLoader& loader, OptionsCont& oc) {
                     partition, oc.getBool("ignore-errors"), ttFunction, reversedTtFunction, (oc.isSet("weight-files") ? string2time(oc.getString("weight-period")) : SUMOTime_MAX),
                     nullptr, nullptr, net.hasPermissions(), oc.isSet("restriction-params"));
         } else {
-            throw ProcessError(TLF("Unknown routing Algorithm '%'!", routingAlgorithm));
+            throw ProcessError(TLF("Unknown routing algorithm '%'!", routingAlgorithm));
         }
     } else {
-        if (measure == "traveltime") {
-            if (ROEdge::initPriorityFactor(priorityFactor)) {
-                op = &ROEdge::getTravelTimeStaticPriorityFactor;
-            }
-        } else if (measure == "CO") {
+        if (measure == "CO") {
             op = &ROEdge::getEmissionEffort<PollutantsInterface::CO>;
         } else if (measure == "CO2") {
             op = &ROEdge::getEmissionEffort<PollutantsInterface::CO2>;
@@ -196,6 +238,10 @@ computeRoutes(RONet& net, ROLoader& loader, OptionsCont& oc) {
         }
         router = new DijkstraRouter<ROEdge, ROVehicle>(
             ROEdge::getAllEdges(), oc.getBool("ignore-errors"), op, ttFunction, false, nullptr, net.hasPermissions(), oc.isSet("restriction-params"));
+    }
+    if (net.hasProhibitions() && !router->supportsProhibitions()) {
+        WRITE_WARNINGF(TL("Routing algorithm '%' does not support dynamic edge or lane closures. Use 'dijkstra', 'astar' or 'CCH'."),
+                       routingAlgorithm);
     }
     const int carWalk = SUMOVehicleParserHelper::parseCarWalkTransfer(oc, true);
     double taxiWait = STEPS2TIME(string2time(OptionsCont::getOptions().getString("persontrip.taxi.waiting-time")));
@@ -251,11 +297,11 @@ main(int argc, char** argv) {
             MsgHandler::setFactory(&MsgHandlerSynchronized::create);
         }
 #endif
-        MsgHandler::initOutputOptions();
+        SystemFrame::initOutputOptions();
         if (!RODUAFrame::checkOptions()) {
             throw ProcessError();
         }
-        RandHelper::initRandGlobal();
+        SystemFrame::initRandGlobal();
         // load data
         ROLoader loader(oc, false, !oc.getBool("no-step-log"));
         net = new RONet();

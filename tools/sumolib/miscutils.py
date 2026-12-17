@@ -21,6 +21,7 @@ from __future__ import print_function
 from __future__ import division
 import sys
 import time
+import builtins
 import os
 import math
 import colorsys
@@ -29,6 +30,10 @@ import random
 import gzip
 import codecs
 import io
+import atexit
+from functools import wraps
+from itertools import takewhile
+from pathlib import Path
 from types import ModuleType, FunctionType
 from gc import get_referents
 try:
@@ -66,16 +71,46 @@ def benchmark(func):
     """
     decorator for timing a function
     """
+    @wraps(func)
     def benchmark_wrapper(*args, **kwargs):
         started = time.time()
         now = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.localtime())
         print('function %s called at %s' % (func.__name__, now))
         sys.stdout.flush()
         result = func(*args, **kwargs)
-        print('function %s finished after %f seconds' %
+        print('function %s finished after %.6f seconds' %
               (func.__name__, time.time() - started))
         sys.stdout.flush()
         return result
+    return benchmark_wrapper
+
+
+def benchmark_cumulative(func):
+    """
+    Decorator for timing a function and tracking execution statistics over repeated invocations.
+    Prints statistics at program end.
+    """
+    @wraps(func)
+    def benchmark_wrapper(*args, **kwargs):
+        if not hasattr(benchmark_wrapper, 'call_count'):
+            benchmark_wrapper.call_count = 0
+            benchmark_wrapper.total_duration = 0.0
+        started = time.time()
+        result = func(*args, **kwargs)
+        elapsed = time.time() - started
+        benchmark_wrapper.call_count += 1
+        benchmark_wrapper.total_duration += elapsed
+        return result
+
+    def print_stats():
+        count = getattr(benchmark_wrapper, 'call_count', 0)
+        if count > 0:
+            total = benchmark_wrapper.total_duration
+            print("\n--- Statistics for %s: calls=%s total(s)=%.6f avg(s)=%.6f ---" %
+                  (func.__name__, count, total, total / count))
+            sys.stdout.flush()
+
+    atexit.register(print_stats)
     return benchmark_wrapper
 
 
@@ -342,9 +377,11 @@ def getFlowNumber(flow):
             return 1
 
 
-def intIfPossible(val):
+def intIfPossible(val, precision=None):
     if int(val) == val:
         return int(val)
+    elif precision is not None:
+        return builtins.round(val, precision)
     else:
         return val
 
@@ -389,12 +426,20 @@ def openz(fileOrURL, mode="r", **kwargs):
     return io.open(fileOrURL, mode=mode, encoding=encoding)
 
 
+def commonprefix(s):
+    """
+    Return the longest substring all strings in s start with.
+    Reimplementation of os.path.commonprefix which is deprecated.
+    """
+    return ''.join(ch[0] for ch in takewhile(lambda x: all(c == x[0] for c in x), zip(*s)))
+
+
 def short_names(filenames, noEmpty):
     if len(filenames) == 1:
         return filenames
     reversedNames = [''.join(reversed(f)) for f in filenames]
-    prefix = os.path.commonprefix(filenames)
-    suffix = os.path.commonprefix(reversedNames)
+    prefix = commonprefix(filenames)
+    suffix = commonprefix(reversedNames)
     prefixLen = len(prefix)
     suffixLen = len(suffix)
     shortened = [f[prefixLen:-suffixLen] for f in filenames]
@@ -417,3 +462,10 @@ def getBaseName(filename):
         return filename[:-4]
     else:
         return filename
+
+
+def flattenPath(filename, sep='_'):
+    """create a filename that encodes the original directory structure"""
+    parts = Path(filename).parts
+    clean = [p for p in parts if p not in ('/', '\\') and ':' not in p]
+    return sep.join(clean)

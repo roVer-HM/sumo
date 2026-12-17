@@ -18,6 +18,8 @@
 // Representation of containers in netedit
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <microsim/devices/MSDevice_BTreceiver.h>
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementPlanParent.h>
@@ -58,7 +60,7 @@ GNEContainer::GNEContainerPopupMenu::GNEContainerPopupMenu(GNEContainer* contain
     myTransformToContainer(nullptr),
     myTransformToContainerFlow(nullptr) {
     // build common options
-    container->buildPopUpMenuCommonOptions(this, app, container->myNet->getViewNet(), container->getTagProperty()->getTag(), container->isAttributeCarrierSelected());
+    container->buildPopUpMenuCommonOptions(this, app, container->myNet->getViewNet(), container->getTagProperty()->getTag(), container->isAttributeCarrierSelected(), container->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // add transform functions only in demand mode
     if (myContainer->getNet()->getViewNet()->getEditModes().isCurrentSupermodeDemand()) {
         // create menu pane for transform operations
@@ -103,7 +105,7 @@ GNEContainer::GNESelectedContainersPopupMenu::GNESelectedContainersPopupMenu(GNE
     myTransformToContainer(nullptr),
     myTransformToContainerFlow(nullptr) {
     // build common options
-    container->buildPopUpMenuCommonOptions(this, app, container->myNet->getViewNet(), container->getTagProperty()->getTag(), container->isAttributeCarrierSelected());
+    container->buildPopUpMenuCommonOptions(this, app, container->myNet->getViewNet(), container->getTagProperty()->getTag(), container->isAttributeCarrierSelected(), container->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // add transform functions only in demand mode
     if (container->getNet()->getViewNet()->getEditModes().isCurrentSupermodeDemand()) {
         // create menu pane for transform operations
@@ -203,7 +205,7 @@ GNEContainer::writeDemandElement(OutputDevice& device) const {
         write(device, OptionsCont::getOptions(), myTagProperty->getXMLTag(), getTypeParent()->getID());
     }
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     // write child demand elements associated to this container (Rides, Walks...)
     for (const auto& containerPlan : getChildDemandElements()) {
         containerPlan->writeDemandElement(device);
@@ -340,7 +342,7 @@ GNEContainer::drawGL(const GUIVisualizationSettings& s) const {
             const std::string file = getTypeParent()->getAttribute(SUMO_ATTR_IMGFILE);
             // push draw matrix
             GLHelper::pushMatrix();
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             drawInLayer(getType());
             // translate and rotate
             glTranslated(containerPosition.x(), containerPosition.y(), 0);

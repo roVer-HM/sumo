@@ -26,7 +26,7 @@
 #endif
 #include <utils/common/SUMOTime.h>
 #include <utils/common/ToString.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <microsim/MSEdgeControl.h>
 #include <microsim/MSEdge.h>
 #include <microsim/MSLane.h>
@@ -119,6 +119,9 @@ MSMeanData_Net::MSLaneMeanDataValues::addTo(MSMeanData::MeanDataValues& val) con
     } else {
         v.minimalVehicleLength = MIN2(minimalVehicleLength, v.minimalVehicleLength);
     }
+    if (mySubData != nullptr) {
+        mySubData->addTo(*val.getSubData());
+    }
 }
 
 
@@ -159,7 +162,8 @@ MSMeanData_Net::MSLaneMeanDataValues::notifyMoveInternal(
         occupationSum += meanLengthOnLane * TS;
     }
     if (!veh.isStopped()) {
-        if (myParent != nullptr && meanSpeedVehicleOnLane < myParent->myHaltSpeed) {
+        if (myParent != nullptr && (meanSpeedVehicleOnLane < myParent->myHaltSpeed
+                                    || (myParent->myHaltSpeedRel > 0 && meanSpeedVehicleOnLane / veh.getCurrentEdge()->getSpeedLimit(veh.getVClass()) < myParent->myHaltSpeedRel))) {
             waitSeconds += timeOnLane;
         } else if (MSGlobals::gUseMesoSim) {
             waitSeconds += STEPS2TIME(veh.getWaitingTime());
@@ -198,7 +202,10 @@ MSMeanData_Net::MSLaneMeanDataValues::notifyLeave(SUMOTrafficObject& veh, double
         } else if (reason == MSMoveReminder::NOTIFICATION_LANE_CHANGE) {
             ++nVehLaneChangeFrom;
         } else if (myParent == nullptr || reason != MSMoveReminder::NOTIFICATION_SEGMENT) {
-            ++nVehLeft;
+            if (reason != MSMoveReminder::NOTIFICATION_TELEPORT_CONTINUATION && reason != MSMoveReminder::NOTIFICATION_TELEPORT_CONTINUATION_ARRIVED) {
+                // if the entered this edge via teleport, we do not want to count it
+                ++nVehLeft;
+            }
             if (reason == MSMoveReminder::NOTIFICATION_TELEPORT || reason == MSMoveReminder::NOTIFICATION_TELEPORT_ARRIVED) {
                 ++nVehTeleported;
             } else if (reason >= MSMoveReminder::NOTIFICATION_VAPORIZED_CALIBRATOR) {
@@ -206,7 +213,8 @@ MSMeanData_Net::MSLaneMeanDataValues::notifyLeave(SUMOTrafficObject& veh, double
             }
         }
     }
-    if (MSGlobals::gUseMesoSim) {
+    if (MSGlobals::gUseMesoSim || !veh.isVehicle()) {
+        // only microsim vehicles keep the reminder until their back has fully left the edge/lane
         return false;
     }
     return reason == MSMoveReminder::NOTIFICATION_JUNCTION;
@@ -229,7 +237,8 @@ MSMeanData_Net::MSLaneMeanDataValues::notifyEnter(SUMOTrafficObject& veh, MSMove
                 ++nVehDeparted;
             } else if (reason == MSMoveReminder::NOTIFICATION_LANE_CHANGE) {
                 ++nVehLaneChangeTo;
-            } else if (myParent == nullptr || reason != MSMoveReminder::NOTIFICATION_SEGMENT) {
+            } else if (reason != MSMoveReminder::NOTIFICATION_TELEPORT
+                    && (myParent == nullptr || reason != MSMoveReminder::NOTIFICATION_SEGMENT)) {
                 ++nVehEntered;
             }
         }
@@ -293,6 +302,7 @@ MSMeanData_Net::MSLaneMeanDataValues::write(OutputDevice& dev, const SumoXMLAttr
         dev.writeOptionalAttr(SUMO_ATTR_VAPORIZED, nVehVaporized, attributeMask, nVehVaporized == 0);
         dev.writeOptionalAttr(SUMO_ATTR_TELEPORTED, nVehTeleported, attributeMask, nVehTeleported == 0);
         dev.writeOptionalAttr(SUMO_ATTR_FLOW, density * frontSpeed * 3.6, attributeMask, frontSampleSeconds == 0);
+        dev.writeOptionalAttr(SUMO_ATTR_DISTANCE, frontTravelledDistance, attributeMask);
         dev.closeTag();
         return;
     }
@@ -354,7 +364,7 @@ MSMeanData_Net::MSLaneMeanDataValues::write(OutputDevice& dev, const SumoXMLAttr
     dev.writeOptionalAttr(SUMO_ATTR_VAPORIZED, nVehVaporized, attributeMask, nVehVaporized == 0);
     dev.writeOptionalAttr(SUMO_ATTR_TELEPORTED, nVehTeleported, attributeMask, nVehTeleported == 0);
     dev.writeOptionalAttr(SUMO_ATTR_FLOW, density * frontSpeed * 3.6, attributeMask, !haveSamples || numVehicles == 0);
-    dev.closeTag();
+    dev.writeOptionalAttr(SUMO_ATTR_DISTANCE, frontTravelledDistance, attributeMask);
 }
 
 
@@ -404,10 +414,13 @@ MSMeanData_Net::MSLaneMeanDataValues::getAttributeValue(SumoXMLAttr a,
             const double speed = frontTravelledDistance / frontSampleSeconds;
             return density * speed * 3.6;
         }
+        case SUMO_ATTR_DISTANCE:
+            return frontTravelledDistance;
         default:
             return 0;
     }
 }
+
 
 // ---------------------------------------------------------------------------
 // MSMeanData_Net - methods
@@ -422,13 +435,15 @@ MSMeanData_Net::MSMeanData_Net(const std::string& id,
                                const double maxTravelTime,
                                const double minSamples,
                                const double haltSpeed,
+                               const double haltSpeedRel,
                                const std::string& vTypes,
                                const std::string& writeAttributes,
                                const std::vector<MSEdge*>& edges,
                                AggregateType aggregate) :
     MSMeanData(id, dumpBegin, dumpEnd, useLanes, excludeEmpty,
                withInternal, trackVehicles, detectPersons, maxTravelTime, minSamples, vTypes, writeAttributes, edges, aggregate),
-    myHaltSpeed(haltSpeed)
+    myHaltSpeed(haltSpeed),
+    myHaltSpeedRel(haltSpeedRel)
 { }
 
 
@@ -446,6 +461,7 @@ MSMeanData_Net::getAttributeNames() const {
     std::vector<std::string> result;
     result.push_back(toString(SUMO_ATTR_DENSITY));
     result.push_back(toString(SUMO_ATTR_LANEDENSITY));
+    result.push_back(toString(SUMO_ATTR_OVERLAPDENSITY));
     result.push_back(toString(SUMO_ATTR_OCCUPANCY));
     result.push_back(toString(SUMO_ATTR_WAITINGTIME));
     result.push_back(toString(SUMO_ATTR_TIMELOSS));
@@ -455,37 +471,37 @@ MSMeanData_Net::getAttributeNames() const {
     result.push_back(toString(SUMO_ATTR_ARRIVED));
     result.push_back(toString(SUMO_ATTR_ENTERED));
     result.push_back(toString(SUMO_ATTR_LEFT));
+    result.push_back(toString(SUMO_ATTR_LANECHANGEDFROM));
+    result.push_back(toString(SUMO_ATTR_LANECHANGEDTO));
     result.push_back(toString(SUMO_ATTR_VAPORIZED));
     result.push_back(toString(SUMO_ATTR_TELEPORTED));
     result.push_back(toString(SUMO_ATTR_FLOW));
+    result.push_back(toString(SUMO_ATTR_DISTANCE));
     return result;
 }
 
 
-double
-MSMeanData_Net::getAttributeValue(const MSLane* lane, SumoXMLAttr a, double defaultValue) const {
-    double result = defaultValue;
-    const std::vector<MeanDataValues*>* edgeValues = getEdgeValues(&lane->getEdge());
-    if (edgeValues == nullptr) {
-        return result;
-    }
-    MeanDataValues* values = nullptr;
-    if (!myAmEdgeBased) {
-        values = (*edgeValues)[lane->getIndex()];
-    } else {
-        MeanDataValues* sumData = createValues(nullptr, lane->getLength(), false);
-        for (MeanDataValues* meanData : (*edgeValues)) {
-            meanData->addTo(*sumData);
-        }
-        values = sumData;
-    }
-    const SUMOTime myLastResetTime = 0; // XXX store last reset time
-    const SUMOTime period = SIMSTEP - myLastResetTime;
-    result = values->getAttributeValue(a, period, lane->getEdge().getNumLanes(), lane->getSpeedLimit());
-    if (myAmEdgeBased) {
-        delete values;
-    }
-    return result;
+bool
+MSMeanData_Net::supports(const SumoXMLAttrMask& attributeMask) {
+    return
+        attributeMask.test(SUMO_ATTR_DENSITY) ||
+        attributeMask.test(SUMO_ATTR_LANEDENSITY) ||
+        attributeMask.test(SUMO_ATTR_OVERLAPDENSITY) ||
+        attributeMask.test(SUMO_ATTR_OCCUPANCY) ||
+        attributeMask.test(SUMO_ATTR_WAITINGTIME) ||
+        attributeMask.test(SUMO_ATTR_TIMELOSS) ||
+        attributeMask.test(SUMO_ATTR_SPEED) ||
+        attributeMask.test(SUMO_ATTR_SPEEDREL) ||
+        attributeMask.test(SUMO_ATTR_DEPARTED) ||
+        attributeMask.test(SUMO_ATTR_ARRIVED) ||
+        attributeMask.test(SUMO_ATTR_ENTERED) ||
+        attributeMask.test(SUMO_ATTR_LEFT) ||
+        attributeMask.test(SUMO_ATTR_LANECHANGEDFROM) ||
+        attributeMask.test(SUMO_ATTR_LANECHANGEDTO) ||
+        attributeMask.test(SUMO_ATTR_VAPORIZED) ||
+        attributeMask.test(SUMO_ATTR_TELEPORTED) ||
+        attributeMask.test(SUMO_ATTR_FLOW) ||
+        attributeMask.test(SUMO_ATTR_DISTANCE);
 }
 
 

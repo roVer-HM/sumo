@@ -488,7 +488,7 @@ GNEAdditionalHandler::buildSingleLaneDetectorE2(const CommonXMLStructure::SumoBa
                 return false;
             } else if ((period != -1) && !checkNegative(SUMO_TAG_LANE_AREA_DETECTOR, id, SUMO_ATTR_PERIOD, period, true)) {
                 return false;
-            } else if ((trafficLight.size() > 0) && !(SUMOXMLDefinitions::isValidNetID(trafficLight))) {
+            } else if ((trafficLight.size() > 0) && !(StringUtils::isValidNetID(trafficLight))) {
                 // temporal
                 return writeError(TLF("Could not build lane area detector with ID '%' in netedit; invalid traffic light ID.", id));
             } else if (!checkNegative(SUMO_TAG_LANE_AREA_DETECTOR, id, SUMO_ATTR_HALTING_TIME_THRESHOLD, timeThreshold, true)) {
@@ -551,7 +551,7 @@ GNEAdditionalHandler::buildMultiLaneDetectorE2(const CommonXMLStructure::SumoBas
                 return writeErrorInvalidPosition(GNE_TAG_MULTI_LANE_AREA_DETECTOR, id);
             } else if ((period != -1) && !checkNegative(GNE_TAG_MULTI_LANE_AREA_DETECTOR, id, SUMO_ATTR_PERIOD, period, true)) {
                 return false;
-            } else if ((trafficLight.size() > 0) && !(SUMOXMLDefinitions::isValidNetID(trafficLight))) {
+            } else if ((trafficLight.size() > 0) && !(StringUtils::isValidNetID(trafficLight))) {
                 // temporal
                 return writeError(TLF("Could not build lane area detector with ID '%' in netedit; invalid traffic light ID.", id));
             } else if (!checkNegative(GNE_TAG_MULTI_LANE_AREA_DETECTOR, id, SUMO_ATTR_HALTING_TIME_THRESHOLD, timeThreshold, true)) {
@@ -761,9 +761,7 @@ GNEAdditionalHandler::buildLaneCalibrator(const CommonXMLStructure::SumoBaseObje
             return false;
         } else {
             // build Calibrator
-            GNEAdditional* calibrator = (routeProbe == nullptr) ?
-                                        new GNECalibrator(id, myNet, myFileBucket, lane, pos, period, name, outfile, jamThreshold, vTypes, parameters) :
-                                        new GNECalibrator(id, myNet, myFileBucket, lane, pos, period, name, outfile, routeProbe, jamThreshold, vTypes, parameters);
+            GNEAdditional* calibrator = new GNECalibrator(id, myNet, myFileBucket, lane, pos, period, name, outfile, routeProbe, jamThreshold, vTypes, parameters);
             // insert depending of allowUndoRedo
             if (myAllowUndoRedo) {
                 myNet->getUndoList()->begin(calibrator, TL("add lane calibrator '") + id + "'");
@@ -772,7 +770,7 @@ GNEAdditionalHandler::buildLaneCalibrator(const CommonXMLStructure::SumoBaseObje
                 // check if center after creation
                 if (sumoBaseObject->hasBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION) &&
                         sumoBaseObject->getBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION)) {
-                    myNet->getViewNet()->centerTo(calibrator->getPositionInView(), false);
+                    myNet->getViewNet()->centerToPos(calibrator->getPositionInView(), false);
                 }
             } else {
                 myNet->getAttributeCarriers()->insertAdditional(calibrator);
@@ -815,9 +813,7 @@ GNEAdditionalHandler::buildEdgeCalibrator(const CommonXMLStructure::SumoBaseObje
             return false;
         } else {
             // build Calibrator
-            GNEAdditional* calibrator = (routeProbe == nullptr) ?
-                                        new GNECalibrator(id, myNet, myFileBucket, edge, pos, period, name, outfile, jamThreshold, vTypes, parameters) :
-                                        new GNECalibrator(id, myNet, myFileBucket, edge, pos, period, name, outfile, routeProbe, jamThreshold, vTypes, parameters);
+            GNEAdditional* calibrator = new GNECalibrator(id, myNet, myFileBucket, edge, pos, period, name, outfile, routeProbe, jamThreshold, vTypes, parameters);
             // insert depending of allowUndoRedo
             if (myAllowUndoRedo) {
                 myNet->getUndoList()->begin(calibrator, TL("add calibrator '") + id + "'");
@@ -826,7 +822,7 @@ GNEAdditionalHandler::buildEdgeCalibrator(const CommonXMLStructure::SumoBaseObje
                 // check if center after creation
                 if (sumoBaseObject->hasBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION) &&
                         sumoBaseObject->getBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION)) {
-                    myNet->getViewNet()->centerTo(calibrator->getPositionInView(), false);
+                    myNet->getViewNet()->centerToPos(calibrator->getPositionInView(), false);
                 }
             } else {
                 myNet->getAttributeCarriers()->insertAdditional(calibrator);
@@ -1167,7 +1163,7 @@ GNEAdditionalHandler::buildRouteProbe(const CommonXMLStructure::SumoBaseObject* 
                 // check if center after creation
                 if (sumoBaseObject->hasBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION) &&
                         sumoBaseObject->getBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION)) {
-                    myNet->getViewNet()->centerTo(routeProbe->getPositionInView(), false);
+                    myNet->getViewNet()->centerToPos(routeProbe->getPositionInView(), false);
                 }
             } else {
                 myNet->getAttributeCarriers()->insertAdditional(routeProbe);
@@ -1294,7 +1290,7 @@ GNEAdditionalHandler::buildVaporizer(const CommonXMLStructure::SumoBaseObject* s
                 // check if center after creation
                 if (sumoBaseObject->hasBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION) &&
                         sumoBaseObject->getBoolAttribute(GNE_ATTR_CENTER_AFTER_CREATION)) {
-                    myNet->getViewNet()->centerTo(vaporizer->getPositionInView(), false);
+                    myNet->getViewNet()->centerToPos(vaporizer->getPositionInView(), false);
                 }
             } else {
                 myNet->getAttributeCarriers()->insertAdditional(vaporizer);
@@ -1584,8 +1580,9 @@ GNEAdditionalHandler::buildOverheadWireClamp(const CommonXMLStructure::SumoBaseO
 
 bool
 GNEAdditionalHandler::buildPolygon(const CommonXMLStructure::SumoBaseObject* sumoBaseObject, const std::string& id, const std::string& type,
-                                   const RGBColor& color, double layer, double angle, const std::string& imgFile, const PositionVector& shape,
-                                   bool geo, bool fill, double lineWidth, const std::string& name, const Parameterised::Map& parameters) {
+                                   const RGBColor& color, const double layer, const double angle, const std::string& imgFile, const PositionVector& shape,
+                                   const bool geo, const bool fill, const double lineWidth, const std::string& name, const double height,
+                                   const Parameterised::Map& parameters) {
     // check conditions
     if (type == "jupedsim.walkable_area") {
         return buildJpsWalkableArea(sumoBaseObject, id, shape, geo, name, parameters);
@@ -1602,7 +1599,7 @@ GNEAdditionalHandler::buildPolygon(const CommonXMLStructure::SumoBaseObject* sum
             return false;
         } else {
             // create poly
-            GNEPoly* poly = new GNEPoly(id, myNet, myFileBucket, type, shape, geo, fill, lineWidth, color, layer, angle, imgFile, name, parameters);
+            GNEPoly* poly = new GNEPoly(id, myNet, myFileBucket, type, shape, geo, fill, lineWidth, color, layer, angle, imgFile, name, height, parameters);
             // add it depending of allow undoRed
             if (myAllowUndoRedo) {
                 myNet->getUndoList()->begin(poly, TL("add polygon '") + id + "'");
@@ -1855,11 +1852,11 @@ GNEAdditionalHandler::checkLanePosition(double pos, const double length, const d
         pos += laneLength;
     }
     // check extremes
-    if ((pos < 0) || (pos > laneLength)) {
+    if ((pos < 0) || (pos - POSITION_EPS > laneLength)) {
         return false;
     }
     // check pos + length
-    if ((pos + length) > laneLength) {
+    if ((pos + length - POSITION_EPS) > laneLength) {
         return false;
     }
     // all OK

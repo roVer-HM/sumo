@@ -50,7 +50,9 @@ set_target_properties(libtracicpp PROPERTIES FOLDER "libtraci" PREFIX ""
     OUTPUT_NAME_DEBUG libtracicpp${BINARY_SUFFIX}D)
 target_include_directories(libtracicpp PUBLIC $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src>)
 install(TARGETS libtracicpp EXPORT SUMOConfig COMPONENT runtime
-    RUNTIME LIBRARY ARCHIVE
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
@@ -122,6 +124,13 @@ if (SWIG_FOUND)
         )
         set_target_properties(libtracics PROPERTIES FOLDER "libtraci" PREFIX "")
         install(TARGETS libtracics DESTINATION bin LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        # Ship the SWIG-generated C# sources alongside the binary so consumers
+        # can build against them. Used by the WIX/CPack installer (see
+        # build_config/cmake_modules/SUMOCPack.cmake), but harmless otherwise.
+        if (MSVC)
+            install(DIRECTORY ${CMAKE_SWIG_OUTDIR} DESTINATION include
+                    COMPONENT include_files)
+        endif ()
     endif()
 
     if (ENABLE_PYTHON_BINDINGS)
@@ -129,18 +138,21 @@ if (SWIG_FOUND)
             set(CMAKE_SWIG_FLAGS "-keyword") # is necessary for using keyword args
             # other options which should be evaluated: -builtin, -modern, -extranative
             set(SWIG_OUTFILE_DIR ${CMAKE_CURRENT_BINARY_DIR})
-            if (NOT ISOLATED_BUILD)
-                set(CMAKE_SWIG_OUTDIR ${CMAKE_SOURCE_DIR}/tools/libtraci)
-                set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/libtraci)
-    #            set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_SOURCE_DIR}/tools/libtraci)
-                set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/tools/libtraci)
-            endif()
+            set(CMAKE_SWIG_OUTDIR ${CMAKE_BINARY_DIR}/tools/libtraci)
+            configure_file(${CMAKE_SOURCE_DIR}/pysrc/libtraci/__init__.py ${CMAKE_SWIG_OUTDIR}/__init__.py COPYONLY)
+            foreach(_dir "" _DEBUG _RELEASE _RELWITHDEBINFO)
+                set(CMAKE_LIBRARY_OUTPUT_DIRECTORY${_dir} ${CMAKE_SWIG_OUTDIR})
+            endforeach()
             set(SWIG_MODULE_libtraci_EXTRA_DEPS ${libtraci_HEADERS} ../libsumo/libsumo_typemap.i)
             if (CLANG_COMPILER)
                 set_property(SOURCE libtraci.i PROPERTY GENERATED_COMPILE_OPTIONS "-Wno-deprecated-declarations")
             endif()
             SWIG_ADD_LIBRARY(libtraci LANGUAGE python SOURCES libtraci.i)
             target_link_libraries(libtraci libtracistatic ${libtcpip} Python::Module)
+            if (NOT ISOLATED_BUILD)
+                add_custom_command(TARGET libtraci POST_BUILD COMMAND ${CMAKE_COMMAND} -E
+                                   $<IF:$<CONFIG:Release>,copy_directory,echo> ${CMAKE_SWIG_OUTDIR} ${CMAKE_SOURCE_DIR}/tools/libtraci)
+            endif()
         endif()
     endif(ENABLE_PYTHON_BINDINGS)
 

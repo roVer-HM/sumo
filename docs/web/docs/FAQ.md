@@ -97,7 +97,7 @@ git clone https://github.com/yourgithubid/sumo.git
 - From within this directory Commit your changes with
 
 ```
-git add src
+git add src tests
 git commit -m "your change message" -s
 ```
 
@@ -115,6 +115,20 @@ git push
 - (If you wish to keep your fork consider adding a topic branch to your local copy and push it before submitting the pull request.)
 - More info may be found at
   <https://wiki.eclipse.org/Development_Resources/Contributing_via_Git>
+- see the next question for structuring pull requests
+
+### What commits should I put into a pull request?
+
+In order to facilitate PR review please try to structure pull requests that modify application behavior in the following manner:
+
+- one commit that [adds a new test](Developer/Tests.md#adding_a_test_to_an_existing_application)
+- one commit that modifies source code
+- one commit that [updates the results of all affected tests](Developer/Tests.md#running_the_tests)
+
+If you wish to change multiple aspects of an application (i.e. fix two different
+bugs), please do a distinct pull request with the above structure for each individual change.
+
+If those changes are connected to a common topic, [create a new issue](https://github.com/eclipse-sumo/sumo/issues/new) and reference the pull requests along with a description 
 
 ### How do I contribute to the documentation?
 
@@ -842,7 +856,7 @@ registered
 - If your simulation area is too big, cars will not be displayed
   unless you zoom into the net. Cars are simply to small when looking
   from far away. To change this you may also set the option *Draw with
-  constant size when zoomed out* (see [visualization settings for vehicles](sumo-gui.md#changing_the_appearancevisualisation_of_the_simulation)).
+  constant size when zoomed out* (see [visualization settings for vehicles](sumo-gui.md#changing_the_appearancevisualization_of_the_simulation)).
 - The simulation is too fast so that all vehicles disappear before
   being seen. To avoid this, you may [increase the *Delay*-value](sumo-gui.md#usage_description) to slow down
   the simulation.
@@ -934,7 +948,7 @@ There are several reasons why a counter-lane-change-deadlock can happen:
 
   This may be caused by invalid lane-to-lane connections. Check the
   connections in [sumo-gui](sumo-gui.md) by activating
-  *Junctions-\>show lane to lane connections* in the [gui settings dialog](sumo-gui.md#changing_the_appearancevisualisation_of_the_simulation).
+  *Junctions-\>show lane to lane connections* in the [gui settings dialog](sumo-gui.md#changing_the_appearancevisualization_of_the_simulation).
 
 ### Why do the vehicles not use all available lanes?
 
@@ -1237,7 +1251,7 @@ Under windows these settings must be configured using `regedit` i.e. at the regi
 
 Starting with version 1.26.0 (specifically v1_25_0-454), it is possible to scale fonts and icons sizes in the gui-settings ('UI Scaling' in the openGL tab). The application must be restarted for the setting to take effect.
 
-In older versions the fox-registry (see above) must be used to change the 'normalfont'. On Linux and MaCOS this can be accomplished by creating the file *~/.foxrc/Desktop* with the following line:
+In older versions the fox-registry (see above) must be used to change the 'normalfont'. On Linux and macOS this can be accomplished by creating the file *~/.foxrc/Desktop* with the following line:
 `normalfont="Arial,200"`
 (with any desired font or size)
 

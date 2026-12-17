@@ -24,14 +24,17 @@
 
 #include <vector>
 #include <algorithm>
-#include <utils/iodevices/OutputDevice.h>
-#include <utils/iodevices/OutputDevice_String.h>
+#include <utils/common/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice_String.h>
 #include <utils/options/OptionsCont.h>
 #include <microsim/transportables/MSPerson.h>
 #include <microsim/transportables/MSStageDriving.h>
 #include <microsim/transportables/MSPModel_NonInteracting.h>
-#ifdef HAVE_JUPEDSIM
+#ifdef HAVE_JUPEDSIM_GRPC
 #include <microsim/transportables/MSPModel_JuPedSim.h>
+#endif
+#ifdef HAVE_JUPEDSIM_LEGACY
+#include <microsim/transportables/MSPModel_JuPedSim_legacy.h>
 #endif
 #include <microsim/transportables/MSPModel_Striping.h>
 #include <microsim/transportables/MSTransportableControl.h>
@@ -67,9 +70,13 @@ MSTransportableControl::MSTransportableControl(const bool isPerson):
         const std::string& model = oc.getString("pedestrian.model");
         if (model == "striping") {
             myMovementModel = new MSPModel_Striping(oc, net);
-#ifdef HAVE_JUPEDSIM
+#ifdef HAVE_JUPEDSIM_GRPC
         } else if (model == "jupedsim") {
             myMovementModel = new MSPModel_JuPedSim(oc, net);
+#endif
+#ifdef HAVE_JUPEDSIM_LEGACY
+        } else if (model == "jupedsim_legacy") {
+            myMovementModel = new MSPModel_JuPedSim_legacy(oc, net);
 #endif
         } else if (model != "nonInteracting") {
             delete myNonInteractingModel;
@@ -77,14 +84,14 @@ MSTransportableControl::MSTransportableControl(const bool isPerson):
         }
     }
     if (oc.isSet("vehroute-output")) {
-        myRouteInfos.routeOut = &OutputDevice::getDeviceByOption("vehroute-output");
+        myRouteInfos.routeOut = &OptionsCont::getDeviceByOption("vehroute-output");
     }
     if (oc.isSet("personroute-output")) {
-        OutputDevice::createDeviceByOption("personroute-output", "routes", "routes_file.xsd");
-        myRouteInfos.routeOut = &OutputDevice::getDeviceByOption("personroute-output");
+        OptionsCont::createDeviceByOption("personroute-output", "routes", "routes_file.xsd");
+        myRouteInfos.routeOut = &OptionsCont::getDeviceByOption("personroute-output");
     }
     if (oc.isSet("personinfo-output")) {
-        OutputDevice::createDeviceByOption("personinfo-output", "tripinfos", "tripinfo_file.xsd");
+        OptionsCont::createDeviceByOption("personinfo-output", "tripinfos", "tripinfo_file.xsd");
     }
     myAbortWaitingTimeout = string2time(oc.getString("time-to-teleport.ride"));
     myMaxTransportableNumber = isPerson ? oc.getInt("max-num-persons") : -1;
@@ -147,9 +154,9 @@ void
 MSTransportableControl::erase(MSTransportable* transportable) {
     const OptionsCont& oc = OptionsCont::getOptions();
     if (oc.isSet("personinfo-output")) {
-        transportable->tripInfoOutput(OutputDevice::getDeviceByOption("personinfo-output"));
+        transportable->tripInfoOutput(OptionsCont::getDeviceByOption("personinfo-output"));
     } else if (oc.isSet("tripinfo-output")) {
-        transportable->tripInfoOutput(OutputDevice::getDeviceByOption("tripinfo-output"));
+        transportable->tripInfoOutput(OptionsCont::getDeviceByOption("tripinfo-output"));
     } else if (oc.getBool("duration-log.statistics")) {
         // collecting statistics is a sideffect
         OutputDevice_String dev;
@@ -260,6 +267,27 @@ MSTransportableControl::checkWaiting(MSNet* net, const SUMOTime time) {
         }
     }
 }
+
+
+#ifndef THREAD_POOL
+#ifdef HAVE_FOX
+void
+MSTransportableControl::addPendingRouting(MSTransportable* transportable) {
+    myPendingRouting.push_back(transportable);
+}
+
+
+void
+MSTransportableControl::processPendingRouting(MSNet* net, const SUMOTime time) {
+    for (MSTransportable* t : myPendingRouting) {
+        if (!t->proceed(net, time)) {
+            erase(t);
+        }
+    }
+    myPendingRouting.clear();
+}
+#endif
+#endif
 
 
 void

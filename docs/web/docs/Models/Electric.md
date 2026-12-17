@@ -19,7 +19,7 @@ You can find a test case for these implementations at
 
 Different aspects of electric vehicles are modeled separately. This page puts the focus
 on modeling the battery and how it is charged and discharged. The actual energy consumption values themselves
-are part of the emission modelling because SUMO can use different models for that.
+are part of the emission modeling because SUMO can use different models for that.
 
 To track the charging status of a vehicle, it must be equipped with a battery
 device. This may be done using the option **--device.battery.explicit <vehID1,vehID2,...\>** or simply setting **--device.battery.probability 1** to equip
@@ -28,16 +28,21 @@ vehicle parameters](../Definition_of_Vehicles,_Vehicle_Types,_and_Routes.md#devi
 
 Additional properties of the vehicle and its electrical components must
 then be defined via [parameters of the vehicle or its
-type](../Simulation/GenericParameters.md). Some property can only be defined for the vehicle type.
+type](../Simulation/GenericParameters.md).
+Note, that some parameters are specific to the battery device and thus carry the `device.battery` prefix. These can be defined either in the `<vType>` or the `<vehicle`.
+Other parameters are more general and also used by other models (i.e. emission models) and thus carry no prefix. All of the later must be defined in the `<vType>`.
 
 These values have the following meanings (the defaults are from the Kia below):
 
 | key                               | Value Type | Default           | Description                                             |
 | --------------------------------- | ---------- | ----------------- | ------------------------------------------------------- |
 | device.battery.capacity           | float      | 35000 (Wh)        | Maximum battery capacity *E<sub>max</sub>*              |
+| device.battery.maximumChargeRate  | float      | 150000 (W)        | Maximum charging rate of the battery                    |
+| device.battery.chargeLevelTable   | float list |                   | Ordered list of state of charge values (from 0 to 1) for which maximum charge rates are defined in `device.battery.chargeCurveTable` |
+| device.battery.chargeCurveTable   | float list |                   | Corresponding maximum charge rates to each state of charge value in `device.battery.chargeLevelTable` |
 | maximumPower                      | float      | 150000 (W)        | Maximum power which the vehicle can reach (unused)      |
 | vehicleMass                       | float      | 1830 (kg)         | Vehicle mass *m<sub>veh</sub>* (deprecated)             |
-| loading                           | float      | 0 (kg)            | Additional mass **(to be defined in the vehicle type)**     |
+| loading                           | float      | 0 (kg)            | Additional mass **(to be defined in the vehicle type)** |
 | frontSurfaceArea                  | float      | 2.6 (m<sup>2</sup>) | Front surface area *A<sub>veh</sub>*                  |
 | airDragCoefficient                | float      | 0.35              | Air drag coefficient *c<sub>w</sub>*                    |
 | rotatingMass                      | float      | 40 (kg)           | (Equivalent) mass of internal rotating elements         |
@@ -47,9 +52,6 @@ These values have the following meanings (the defaults are from the Kia below):
 | propulsionEfficiency              | float      | 0.98              | Drive efficiency *η<sub>prop</sub>*                     |
 | recuperationEfficiency            | float      | 0.96              | Recuperation efficiency *η<sub>recup</sub>*             |
 | stoppingThreshold                 | float      | 0.1 (m/s)         | Maximum velocity to start charging                      |
-| device.battery.maximumChargeRate  | float      | 150000 (W)        | Maximum charging rate of the battery                    |
-| device.battery.chargeLevelTable   | float list |                   | Ordered list of state of charge values (from 0 to 1) for which maximum charge rates are defined in `device.battery.chargeCurveTable` |
-| device.battery.chargeCurveTable   | float list |                   | Corresponding maximum charge rates to each state of charge value in `device.battery.chargeLevelTable` |
 
 !!! note
     Before SUMO 1.20.0 the `rotatingMass` was called `internalMomentOfInertia` but it has been renamed to make clear
@@ -120,7 +122,7 @@ the [stationfinder device](../Simulation/Stationfinder.md) can be configured to 
 
 A charging station is a surface defined on a lane in which the vehicles
 equipped with a battery are charged. The basic structure and parameters
-of bus stops were used for the implementation of charging stations. 
+of bus stops were used for the implementation of charging stations.
 A charging station can be converted to a gas station by setting the **chargeType** attribute to `fuel`. Then electric vehicles cannot charge there anymore.
 
 
@@ -346,6 +348,36 @@ SUMO can be used together with the battery device when setting the
 
 By setting option **--device.battery.track-fuel**, equipped vehicles with a conventional drive train (emissionClass other than `Energy`) will monitor their fuel level based on the fuel consumption of their respective emission class. All capacity values are then interpreted as mg instead of Wh. Also, the chargingStation power is re-interpreted as mg/s when charging fuel.
 
+# Coupling with an external energy simulator
+
+SUMO models when vehicles travel and connect to chargers. An external energy simulator can model how those connections affect charger demand and the electricity grid. A recorded schedule supports comparisons across charging policies with fixed trips and stop times. A live TraCI connection allows charging decisions to affect how long vehicles stay at a charger.
+
+## Recording fixed trips and charging stops
+
+The [stop output](../Simulation/Output/StopOutput.md) records the vehicle ID, charging station ID, and the start and end times of each completed charging stop. A microscopic simulation can record stops and battery levels together with `--stop-output stops.xml --battery-output battery.xml --battery-output.precision 6`. A stable mapping between the vehicle and station IDs in the two simulators lets the energy simulator reproduce the connections.
+
+A reference run with fixed trips can record travel energy with zero charging power if the vehicles start with enough charge. The departure reading is the last battery level before the vehicle resumes driving. The first departure uses the vehicle's initial charge. The arrival reading comes from the step in which the vehicle reaches the next charging stop. If native charging is enabled, the arrival row may already include a charging transfer, so it is important to sample the arrival level before that transfer. The stored energy in Wh is available from `traci.vehicle.getParameter(vehicleID, "device.battery.chargeLevel")` or the `actualBatteryCapacity` field in the battery output.
+
+The recorded trip energy is the departure charge minus the arrival charge. Dividing the difference in Wh by 1000 gives kWh. For example, a decrease from 20,000 Wh to 17,500 Wh is 2.5 kWh of net energy use. A rise in stored charge gives a negative difference. This difference captures the change in stored energy, including the battery's capacity limits. If the vehicle also charges while driving, the measurements include that transfer. The replay needs separate trip and charging intervals when the energy simulator accounts for that transfer separately.
+
+When the energy simulator uses a coarser time step, an explicit rule for partial intervals determines which intervals contain a connection.
+
+## Controlling charging stops during the simulation
+
+In a live coupling, SUMO supplies the vehicle's location and parking state, and the energy simulator determines how much energy the charger transfers. The energy simulator can also adjust the stop duration, for example when available charging power changes. With [TraCI](../TraCI/Interfacing_TraCI_from_Python.md), the simulators exchange state after each completed traffic step and apply decisions before the next step.
+
+For a charger attached to a parking area, `traci.vehicle.isStoppedParking(vehicleID)` and `traci.vehicle.getStops(vehicleID, 1)` identify a vehicle parked at the intended station. Calling `traci.chargingstation.setChargingPower(stationID, 0)` makes the external simulator responsible for energy transfer at that charger.
+
+The current charge and battery capacity are available in Wh as `device.battery.chargeLevel` and `device.battery.capacity`. The controller adds its signed battery-side transfer to the current charge, limits the result to the battery's bounds, and writes the result with `traci.vehicle.setParameter`. The energy simulator records the grid-side transfer separately. At the start of a charging stop, `traci.vehicle.setStopParameter(vehicleID, 0, "duration", "8")` sets the dwell time to eight seconds.
+
+The [runnable TraCI example](https://github.com/eclipse-sumo/sumo/tree/main/tests/complex/traci/chargingstation/external_energy_model) demonstrates a 10 Wh transfer and a stop that increases from four to eight seconds. In a SUMO source checkout, the following commands extract and run the example with `SUMO_HOME` set to the SUMO installation.
+
+```sh
+python tools/extractTest.py -o ev-cosim tests/complex/traci/chargingstation/external_energy_model
+cd ev-cosim/_traci_chargingstation_external_energy_model
+python runner.py
+```
+
 # TraCI
 
 The internal state of the battery device can be accessed directly using
@@ -379,7 +411,7 @@ To compute the remaining range on departure, the value of `mWh` (meters per Watt
 
 ## Reducing the power of a charging station
 
-If too many consumers connect to the eletrical grid, it may not be able to supply the nominal power of the charging station. A temporary
+If too many consumers connect to the electrical grid, it may not be able to supply the nominal power of the charging station. A temporary
 power drop of 20% can be modeled using the following sample code:
 ```python
 prevPower = traci.chargingstation.getPower(chargingStationID) # remember for restoring the full power later

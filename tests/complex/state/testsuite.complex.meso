@@ -1,3 +1,6 @@
+# state tests that are only needed for meso
+meso
+
 # test state saving with persons
 persons
 
@@ -12,6 +15,9 @@ plain
 
 # two vehicles saved and reloaded
 precision
+
+# the odometer and the tripinfo device are saved with save-state.precision
+state_precision
 
 # include route and vtype dists
 dists
@@ -128,7 +134,6 @@ arrivalPos_random
 
 # ensure that insertionChecks are loaded
 insertionChecks
-
 edge_missing
 edge_length_different
 meso_lane_queue_differs
@@ -149,3 +154,9 @@ waut2
 
 # see #17897
 routeLoader
+
+# the CCH router must not change the default random number state when loading state
+cch_vTypeDistribution
+
+# vehicles waiting for insertion do not repeat their pre-insertion reroute after loading state (#18366)
+preinsertion_reroute

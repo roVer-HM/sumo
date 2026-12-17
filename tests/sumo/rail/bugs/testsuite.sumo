@@ -120,3 +120,18 @@ ticket17847
 
 # cars should not switch rail signals
 ticket17862
+
+# invalid assertion
+ticket18196
+
+# invalid back lane when inserting on short edge
+ticket18345
+
+# stop not reached
+ticket18466
+
+# reversal conflict not recognized
+ticket18529
+
+# reversal conflict not recognized (notwork without internal links)
+ticket18529b

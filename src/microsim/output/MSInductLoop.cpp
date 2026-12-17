@@ -42,10 +42,15 @@
 #include <microsim/MSVehicleControl.h>
 #include <microsim/transportables/MSTransportable.h>
 #include <microsim/transportables/MSPModel.h>
+#include <mesosim/MELoop.h>
+#include <mesosim/MESegment.h>
+#include <mesosim/MEVehicle.h>
 #include <utils/common/MsgHandler.h>
 #include <utils/common/UtilExceptions.h>
 #include <utils/common/StringUtils.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/StringTokenizer.h>
+#include <utils/common/iodevices/OutputDevice.h>
+#include <utils/xml/SUMOSAXAttributes.h>
 
 #define HAS_NOT_LEFT_DETECTOR -1
 
@@ -77,10 +82,17 @@ MSInductLoop::MSInductLoop(const std::string& id, MSLane* const lane,
     myOverrideEntryTime(-1),
     myVehicleDataCont(),
     myVehiclesOnDet(),
-    myLastIntervalEnd(-1) {
+    myLastIntervalEnd(-1),
+    mySegment(nullptr) {
     assert(length >= 0);
     assert(myPosition >= 0 && myEndPosition <= myLane->getLength());
     reset();
+    if (MSGlobals::gUseMesoSim) {
+        // used by actuated tls
+        mySegment = MSGlobals::gMesoNet->getSegmentForEdge(lane->getEdge(), myPosition);
+        mySegment->addDetector(this);
+        mySegmentPos = myPosition - mySegment->getIndex() * mySegment->getLength();
+    }
 }
 
 
@@ -106,6 +118,19 @@ MSInductLoop::notifyEnter(SUMOTrafficObject& veh, Notification reason, const MSL
     // vehicles must be kept if the "inductionloop" wants to detect passeengers
     if (!vehicleApplies(veh) && (veh.isPerson() || myDetectPersons <= (int)PersonMode::WALK)) {
         return false;
+    }
+    if (MSGlobals::gUseMesoSim) {
+        MEVehicle* mesoveh = dynamic_cast<MEVehicle*>(&veh);
+        assert(mesoveh != nullptr);
+        const MESegment* seg = mesoveh->getSegment();
+        if (seg != nullptr && (seg->numQueues() == 1 || mesoveh->getQueIndex() == myLane->getIndex())) {
+            const SUMOTime onSegTime = mesoveh->getEventTime() - mesoveh->getLastEntryTime();
+            // extrapolate movement
+            const SUMOTime exLeaveTime = mesoveh->getLastEntryTime() + (SUMOTime)((double)onSegTime * mySegmentPos / seg->getLength());
+            //std::cout << SIMTIME << " det=" << getID() << " veh=" << veh.getID() << " entry=" << STEPS2TIME(mesoveh->getLastEntryTime()) << " et=" << STEPS2TIME(mesoveh->getEventTime()) << " exLeaveTime=" << STEPS2TIME(exLeaveTime) << "\n";
+            myNextMesoLeaveTimes.push(exLeaveTime);
+        }
+        return true;
     }
     if (reason != NOTIFICATION_JUNCTION) { // the junction case is handled in notifyMove
         if (veh.getBackPositionOnLane(myLane) >= myPosition) {
@@ -203,6 +228,27 @@ MSInductLoop::notifyLeave(SUMOTrafficObject& veh, double lastPos, MSMoveReminder
         const int lastDir = lastPos < 0 ? MSPModel::BACKWARD : MSPModel::FORWARD;
         notifyMovePerson(dynamic_cast<MSTransportable*>(&veh), lastDir, lastPos);
     }
+    if (MSGlobals::gUseMesoSim && reason <= MSMoveReminder::NOTIFICATION_SEGMENT && vehicleApplies(veh)) {
+        MEVehicle* mesoveh = dynamic_cast<MEVehicle*>(&veh);
+        assert(mesoveh != nullptr);
+        const MESegment* seg = mesoveh->getSegment();
+        if (seg != nullptr && (seg->numQueues() == 1 || mesoveh->getQueIndex() == myLane->getIndex())) {
+            // interpolate movement + 1 extra second
+            // We can only interpolate the passing time at the detector after the vehicle leaves the segment. Consequently our information is always out of date
+            // (by the time the current vehicle left, the follower vehicle should already have reached the detector so the estimated time gap to the last detection is always too large)
+            // the prior implementation used seg->getBlockTime() which included the headway which somewhat worked around this deficit by accident
+            const SUMOTime inLeaveTime = mesoveh->getEventTime() - TIME2STEPS((seg->getLength() - mySegmentPos - mesoveh->getLength()) / myLane->getSpeedLimit());
+            //std::cout << SIMTIME << " det=" << getID() << " veh=" << veh.getID() << " et=" << STEPS2TIME(mesoveh->getEventTime()) << " inLeaveTime=" << STEPS2TIME(inLeaveTime) << "\n";
+            auto q = seg->getQueue(mesoveh->getQueIndex());
+            if (q.size() > 1 && vehicleApplies(*q[q.size() - 2])) {
+                myLastMesoLeaveTimes.push(inLeaveTime + TIME2STEPS(seg->getLastHeadwaySeconds()));
+                //std::cout << "    inLeaveTime2=" << (STEPS2TIME(inLeaveTime) + seg->getLastHeadwaySeconds()) << "\n";
+            }
+            myLastMesoLeaveTimes.push(inLeaveTime);
+            myEnteredVehicleNumber++;
+        }
+        return false;
+    }
     if (reason != MSMoveReminder::NOTIFICATION_JUNCTION || (veh.isPerson() && myDetectPersons != (int)PersonMode::NONE)) {
 #ifdef HAVE_FOX
         ScopedLocker<> lock(myNotificationMutex, myNeedLock);
@@ -280,13 +326,42 @@ MSInductLoop::getTimeSinceLastDetection() const {
         // detector is occupied
         return 0;
     }
+    if (MSGlobals::gUseMesoSim) {
+        //std::cout << SIMTIME << " det=" << getID() << " qBefore=" << myNextMesoLeaveTimes.size() << " last=" << STEPS2TIME(getLastDetectionTime()) << " qAfter=" << myNextMesoLeaveTimes.size() << " top=" << (myNextMesoLeaveTimes.empty() ? -1 : myNextMesoLeaveTimes.top()) << "\n";
+        return SIMTIME - STEPS2TIME(getLastDetectionTime());
+    }
     return SIMTIME - myLastLeaveTime;
 }
 
 
 void
-MSInductLoop::loadTimeSinceLastDetection(double time) {
-    myLastLeaveTime = SIMTIME - time;
+MSInductLoop::saveState(OutputDevice& out) const {
+    out.openTag(SUMO_TAG_INDUCTION_LOOP);
+    out.writeAttr(SUMO_ATTR_ID, getID());
+    out.writeAttr(SUMO_ATTR_TIME, myLastLeaveTime);
+    if (mySegment != nullptr) {
+        out.writeAttr(SUMO_ATTR_NEXT, getTimes(myNextMesoLeaveTimes, SIMSTEP));
+        out.writeAttr(SUMO_ATTR_LAST, getTimes(myLastMesoLeaveTimes, SIMSTEP));
+        // used for the next detection when a vehicle leaves the segment
+        out.writeAttr(SUMO_ATTR_HEADWAY, toString<SUMOTime>(mySegment->getLastHeadway()));
+    }
+    out.closeTag();
+}
+
+
+void
+MSInductLoop::loadState(const SUMOSAXAttributes& attrs, const SUMOTime offset) {
+    bool ok = true;
+    myLastLeaveTime = attrs.get<double>(SUMO_ATTR_TIME, getID().c_str(), ok) - STEPS2TIME(offset);
+    if (mySegment != nullptr) {
+        for (const std::string& t : StringTokenizer(attrs.getString(SUMO_ATTR_NEXT)).getVector()) {
+            myNextMesoLeaveTimes.push(StringUtils::toLong(t) - offset);
+        }
+        for (const std::string& t : StringTokenizer(attrs.getString(SUMO_ATTR_LAST)).getVector()) {
+            myLastMesoLeaveTimes.push(StringUtils::toLong(t) - offset);
+        }
+        mySegment->setLastHeadway(StringUtils::toLong(attrs.getString(SUMO_ATTR_HEADWAY)));
+    }
 }
 
 
@@ -332,6 +407,36 @@ MSInductLoop::getArrivalDelay() const {
 }
 
 
+void
+MSInductLoop::discardOldTimes(TimeQueue& tq, SUMOTime now) {
+    // discard times in the past except for the latest one
+    SUMOTime last = tq.top();
+    if (tq.size() > 1) {
+        tq.pop();
+        while (tq.size() > 0 && tq.top() < now) {
+            last = tq.top();
+            tq.pop();
+        }
+        tq.push(last);
+    }
+}
+
+
+std::vector<SUMOTime>
+MSInductLoop::getTimes(TimeQueue tq, SUMOTime now) {
+    std::vector<SUMOTime> result;
+    if (!tq.empty()) {
+        // the next query discards them anyway
+        discardOldTimes(tq, now);
+    }
+    while (!tq.empty()) {
+        result.push_back(tq.top());
+        tq.pop();
+    }
+    return result;
+}
+
+
 SUMOTime
 MSInductLoop::getLastDetectionTime() const {
     if (myOverrideTime >= 0) {
@@ -339,6 +444,19 @@ MSInductLoop::getLastDetectionTime() const {
     }
     if (myVehiclesOnDet.size() != 0) {
         return MSNet::getInstance()->getCurrentTimeStep();
+    }
+    const SUMOTime now = SIMSTEP;
+    if (MSGlobals::gUseMesoSim
+            && !myNextMesoLeaveTimes.empty()
+            && myNextMesoLeaveTimes.top() < now) {
+        discardOldTimes(myNextMesoLeaveTimes, now);
+        SUMOTime last = myNextMesoLeaveTimes.top();
+        if (!myLastMesoLeaveTimes.empty() && myLastMesoLeaveTimes.top() < now) {
+            discardOldTimes(myLastMesoLeaveTimes, now);
+            last = MAX2(last, myLastMesoLeaveTimes.top());
+        }
+        //std::cout << SIMTIME << " det=" << getID() << " result=" << last << " last=" << myNextMesoLeaveTimes.top() << " last2=" << (myLastMesoLeaveTimes.size() > 0 ? myLastMesoLeaveTimes.top() : -1) << "\n";
+        return last;
     }
     return TIME2STEPS(myLastLeaveTime);
 }
@@ -429,6 +547,9 @@ MSInductLoop::writeXMLOutput(OutputDevice& dev, SUMOTime startTime, SUMOTime sto
             lengthSum += vData.lengthM;
             contrib++;
         }
+    }
+    if (MSGlobals::gUseMesoSim) {
+        contrib = myEnteredVehicleNumber;
     }
     const double flow = (double)contrib / t * 3600.;
     for (std::map< SUMOTrafficObject*, double >::const_iterator i = myVehiclesOnDet.begin(); i != myVehiclesOnDet.end(); ++i) {
@@ -527,6 +648,8 @@ MSInductLoop::clearState(SUMOTime time) {
     myLastVehicleDataCont.clear();
     myVehicleDataCont.clear();
     myVehiclesOnDet.clear();
+    myNextMesoLeaveTimes = TimeQueue();
+    myLastMesoLeaveTimes = TimeQueue();
 }
 
 /****************************************************************************/

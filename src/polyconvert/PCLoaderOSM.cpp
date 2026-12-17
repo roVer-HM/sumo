@@ -35,7 +35,7 @@
 #include <utils/common/RGBColor.h>
 #include <utils/geom/GeomHelper.h>
 #include <utils/geom/Position.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/sysframe/GeoConvHelper.h>
 #include <utils/xml/XMLSubSys.h>
 #include <utils/geom/GeomConvHelper.h>
 #include <utils/common/FileHelpers.h>
@@ -47,6 +47,8 @@
 // static members
 // ---------------------------------------------------------------------------
 const std::set<std::string> PCLoaderOSM::MyKeysToInclude(PCLoaderOSM::initMyKeysToInclude());
+std::set<std::string> PCLoaderOSM::MyDiscardOverrides;
+bool PCLoaderOSM::myFullType(false);
 
 // ===========================================================================
 // method definitions
@@ -91,11 +93,15 @@ PCLoaderOSM::loadIfSet(OptionsCont& oc, PCPolyContainer& toFill, PCTypeMap& tm) 
     if (!oc.isSet("osm-files")) {
         return;
     }
+    const auto& overrides = oc.getStringVector("discard-overrides");
+    MyDiscardOverrides.insert(overrides.begin(), overrides.end());
+
     // parse file(s)
     std::vector<std::string> files = oc.getStringVector("osm-files");
     // load nodes, first
     std::map<long long int, PCOSMNode*> nodes;
     bool withAttributes = oc.getBool("all-attributes");
+    myFullType = oc.getBool("osm.keep-full-type");
     MsgHandler* m = OptionsCont::getOptions().getBool("ignore-errors") ? MsgHandler::getWarningInstance() : MsgHandler::getErrorInstance();
     NodesHandler nodesHandler(nodes, withAttributes, *m);
     for (std::vector<std::string>::const_iterator file = files.begin(); file != files.end(); ++file) {
@@ -242,6 +248,23 @@ PCLoaderOSM::loadIfSet(OptionsCont& oc, PCPolyContainer& toFill, PCTypeMap& tm) 
             vec.push_back_noDoublePos(pos);
         }
         const bool ignorePruning = OptionsCont::getOptions().isInStringVector("prune.keep-list", toString(e->id));
+        // first check whether any discarded key is matching this way
+        std::string toDiscard;
+        for (std::map<std::string, std::string>::iterator it = e->myAttributes.begin(); it != e->myAttributes.end(); ++it) {
+            const std::string& key = it->first;
+            // only ensure discardation (even when other tags match) for configured keys
+            if (MyDiscardOverrides.count(key) != 0) {
+                const std::string& value = it->second;
+                const std::string fullType = key + "." + value;
+                if (tm.has(fullType) && tm.get(fullType).discard) {
+                    toDiscard = fullType;
+                    break;
+                } else if (tm.has(key) && tm.get(key).discard) {
+                    toDiscard = key;
+                    break;
+                }
+            }
+        }
         // add as many polygons as keys match defined types
         int index = 0;
         std::string unknownPolyType = "";
@@ -252,17 +275,17 @@ PCLoaderOSM::loadIfSet(OptionsCont& oc, PCPolyContainer& toFill, PCTypeMap& tm) 
             const std::string fullType = key + "." + value;
             if (tm.has(key + "." + value)) {
                 auto def = tm.get(isInner ? "inner" : fullType);
-                index = addPolygon(e, vec, def, fullType, index, useName, toFill, ignorePruning, withAttributes);
+                index = addPolygon(e, vec, def, fullType, index, useName, toFill, ignorePruning, withAttributes, toDiscard);
             } else if (tm.has(key)) {
                 auto def = tm.get(isInner ? "inner" : key);
-                index = addPolygon(e, vec, def, fullType, index, useName, toFill, ignorePruning, withAttributes);
+                index = addPolygon(e, vec, def, fullType, index, useName, toFill, ignorePruning, withAttributes, toDiscard);
             } else if (MyKeysToInclude.count(key) > 0) {
                 unknownPolyType = fullType;
             }
         }
         const PCTypeMap::TypeDef& def = tm.getDefault();
         if (index == 0 && !def.discard && unknownPolyType != "") {
-            addPolygon(e, vec, def, unknownPolyType, index, useName, toFill, ignorePruning, withAttributes);
+            addPolygon(e, vec, def, unknownPolyType, index, useName, toFill, ignorePruning, withAttributes, toDiscard);
         }
     }
 
@@ -322,9 +345,26 @@ PCLoaderOSM::convertNodePosition(PCOSMNode* n) {
 }
 
 
+double
+PCLoaderOSM::parseHeight(const std::map<std::string, std::string>& attrs, long long int id) {
+    auto itH = attrs.find("height");
+    if (itH != attrs.end()) {
+        try {
+            return StringUtils::parseDist(itH->second);
+        } catch (...) {
+            WRITE_WARNINGF(TL("Value of key '%' is not numeric ('%') in way '%'."), "height", itH->second, id);
+        }
+    }
+    return SUMOPolygon::DEFAULT_HEIGHT;
+}
+
+
 int
-PCLoaderOSM::addPolygon(const PCOSMEdge* edge, const PositionVector& vec, const PCTypeMap::TypeDef& def, const std::string& fullType, int index, bool useName, PCPolyContainer& toFill, bool ignorePruning, bool withAttributes) {
+PCLoaderOSM::addPolygon(const PCOSMEdge* edge, const PositionVector& vec, const PCTypeMap::TypeDef& def, const std::string& fullType, int index, bool useName, PCPolyContainer& toFill, bool ignorePruning, bool withAttributes, const std::string& toDiscard) {
     if (def.discard) {
+        return index;
+    } else if (toDiscard != "") {
+        WRITE_WARNINGF(TL("Discarding polygon '%' (%) because it was combined with discarded type '%'."), toString(edge->id), fullType, toDiscard);
         return index;
     } else {
         const bool closedShape = vec.front() == vec.back();
@@ -333,8 +373,12 @@ PCLoaderOSM::addPolygon(const PCOSMEdge* edge, const PositionVector& vec, const 
         bool fill = def.allowFill == PCTypeMap::Filltype::FORCE || (def.allowFill == PCTypeMap::Filltype::FILL && closedShape);
         SUMOPolygon* poly = new SUMOPolygon(
             StringUtils::escapeXML(id),
-            StringUtils::escapeXML(OptionsCont::getOptions().getBool("osm.keep-full-type") ? fullType : def.id),
-            def.color, vec, false, fill, 1, def.layer);
+            StringUtils::escapeXML(myFullType ? fullType : def.id),
+            def.color, vec, false, fill, 1, def.layer,
+            SUMOPolygon::DEFAULT_ANGLE,
+            SUMOPolygon::DEFAULT_IMG_FILE,
+            SUMOPolygon::DEFAULT_NAME,
+            parseHeight(edge->myAttributes, edge->id));
         if (withAttributes) {
             poly->updateParameters(edge->myAttributes);
         }
@@ -357,7 +401,7 @@ PCLoaderOSM::addPOI(const PCOSMNode* node, const Position& pos, const PCTypeMap:
         const std::string id = def.prefix + (useName && node->name != "" ? node->name : toString(node->id)) + idSuffix;
         PointOfInterest* poi = new PointOfInterest(
             StringUtils::escapeXML(id),
-            StringUtils::escapeXML(OptionsCont::getOptions().getBool("osm.keep-full-type") ? fullType : def.id),
+            StringUtils::escapeXML(myFullType ? fullType : def.id),
             def.color, pos, false, "", 0, false, 0, def.icon, def.layer);
         if (withAttributes) {
             poi->updateParameters(node->myAttributes);
@@ -376,7 +420,9 @@ PCLoaderOSM::addPOI(const PCOSMNode* node, const Position& pos, const PCTypeMap:
 // ---------------------------------------------------------------------------
 PCLoaderOSM::NodesHandler::NodesHandler(std::map<long long int, PCOSMNode*>& toFill,
                                         bool withAttributes, MsgHandler& errorHandler) :
-    SUMOSAXHandler("osm - file"), myWithAttributes(withAttributes), myErrorHandler(errorHandler),
+    SUMOSAXHandler("osm - file"),
+    myWithAttributes(withAttributes),
+    myErrorHandler(errorHandler),
     myToFill(toFill), myLastNodeID(-1) {}
 
 

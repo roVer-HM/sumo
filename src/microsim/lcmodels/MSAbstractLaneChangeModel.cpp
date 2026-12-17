@@ -146,6 +146,8 @@ MSAbstractLaneChangeModel::MSAbstractLaneChangeModel(MSVehicle& v, const LaneCha
     myOvertakeRightParam(v.getVehicleType().getParameter().getLCParam(SUMO_ATTR_LCA_OVERTAKE_RIGHT, 0)),
     myAssertive(v.getVehicleType().getParameter().getLCParam(SUMO_ATTR_LCA_ASSERTIVE, 1)),
     myCooperativeHelpTime(TIME2STEPS(v.getVehicleType().getParameter().getLCParam(SUMO_ATTR_LCA_COOPERATIVE_HELPTIME, 60))),
+    myCooperativeHelpThreshold(v.getVehicleType().getParameter().getLCParam(SUMO_ATTR_LCA_COOPERATIVE_HELPTHRESHOLD, -1)),
+    myCooperativeMinSpeed(v.getVehicleType().getParameter().getLCParam(SUMO_ATTR_LCA_COOPERATIVE_MINSPEED, 0)),
     myHaveBlueLight(v.getDevice(typeid(MSDevice_Bluelight)) != nullptr), // see MSVehicle::initDevices
     myLastLaneChangeOffset(0),
     myAmOpposite(false),
@@ -198,72 +200,6 @@ double
 MSAbstractLaneChangeModel::getPreviousManeuverDist() const {
     return myPreviousManeuverDist;
 }
-
-void
-MSAbstractLaneChangeModel::saveNeighbors(const int dir, const MSLeaderDistanceInfo& followers, const MSLeaderDistanceInfo& leaders) {
-    if (dir == -1) {
-        myLeftFollowers = std::make_shared<MSLeaderDistanceInfo>(followers);
-        myLeftLeaders = std::make_shared<MSLeaderDistanceInfo>(leaders);
-    } else if (dir == 1) {
-        myRightFollowers = std::make_shared<MSLeaderDistanceInfo>(followers);
-        myRightLeaders = std::make_shared<MSLeaderDistanceInfo>(leaders);
-    } else {
-        // dir \in {-1,1} !
-        assert(false);
-    }
-}
-
-
-void
-MSAbstractLaneChangeModel::saveNeighbors(const int dir, const std::pair<MSVehicle* const, double>& follower, const std::pair<MSVehicle* const, double>& leader) {
-    if (dir == -1) {
-        myLeftFollowers = std::make_shared<MSLeaderDistanceInfo>(follower, myVehicle.getLane()->getWidth());
-        myLeftLeaders = std::make_shared<MSLeaderDistanceInfo>(leader, myVehicle.getLane()->getWidth());
-    } else if (dir == 1) {
-        myRightFollowers = std::make_shared<MSLeaderDistanceInfo>(follower, myVehicle.getLane()->getWidth());
-        myRightLeaders = std::make_shared<MSLeaderDistanceInfo>(leader, myVehicle.getLane()->getWidth());
-    } else {
-        // dir \in {-1,1} !
-        assert(false);
-    }
-}
-
-
-void
-MSAbstractLaneChangeModel::clearNeighbors() {
-    myLeftFollowers = nullptr;
-    myLeftLeaders = nullptr;
-    myRightFollowers = nullptr;
-    myRightLeaders = nullptr;
-}
-
-
-const std::shared_ptr<MSLeaderDistanceInfo>
-MSAbstractLaneChangeModel::getFollowers(const int dir) {
-    if (dir == -1) {
-        return myLeftFollowers;
-    } else if (dir == 1) {
-        return myRightFollowers;
-    } else {
-        // dir \in {-1,1} !
-        assert(false);
-    }
-    return nullptr;
-}
-
-const std::shared_ptr<MSLeaderDistanceInfo>
-MSAbstractLaneChangeModel::getLeaders(const int dir) {
-    if (dir == -1) {
-        return myLeftLeaders;
-    } else if (dir == 1) {
-        return myRightLeaders;
-    } else {
-        // dir \in {-1,1} !
-        assert(false);
-    }
-    return nullptr;
-}
-
 
 bool
 MSAbstractLaneChangeModel::congested(const MSVehicle* const neighLeader) {
@@ -377,7 +313,7 @@ MSAbstractLaneChangeModel::primaryLaneChanged(MSLane* source, MSLane* target, in
 void
 MSAbstractLaneChangeModel::laneChangeOutput(const std::string& tag, MSLane* source, MSLane* target, int direction, double maneuverDist) {
     if (myLCOutput) {
-        OutputDevice& of = OutputDevice::getDeviceByOption("lanechange-output");
+        OutputDevice& of = OptionsCont::getDeviceByOption("lanechange-output");
         of.openTag(tag);
         of.writeAttr(SUMO_ATTR_ID, myVehicle.getID());
         of.writeAttr(SUMO_ATTR_TYPE, myVehicle.getVehicleType().getID());
@@ -989,7 +925,8 @@ MSAbstractLaneChangeModel::setOrigLeaderGaps(CLeaderDist leader, double secGap) 
 }
 
 void
-MSAbstractLaneChangeModel::prepareStep() {
+MSAbstractLaneChangeModel::prepareStep(SumoRNG* rng) {
+    UNUSED_PARAMETER(rng);
     getCanceledState(-1) = LCA_NONE;
     getCanceledState(0) = LCA_NONE;
     getCanceledState(1) = LCA_NONE;
@@ -1109,9 +1046,9 @@ MSAbstractLaneChangeModel::getNormalizedLaneIndex() {
 }
 
 void
-MSAbstractLaneChangeModel::addLCSpeedAdvice(const double vSafe, bool ownAdvice) {
+MSAbstractLaneChangeModel::addLCSpeedAdvice(const double vSafe, int flag) {
     const double accel = SPEED2ACCEL(vSafe - myVehicle.getSpeed());
-    myLCAccelerationAdvices.push_back({accel, ownAdvice});
+    myLCAccelerationAdvices.push_back({accel, flag});
 }
 
 
@@ -1159,7 +1096,7 @@ MSAbstractLaneChangeModel::loadState(const SUMOSAXAttributes& attrs) {
         double prev = std::numeric_limits<double>::max();
         while (bis >> token) {
             if (prev != std::numeric_limits<double>::max()) {
-                myLCAccelerationAdvices.push_back(std::make_pair(prev, (bool)token));
+                myLCAccelerationAdvices.push_back(std::make_pair(prev, (int)token));
                 prev = std::numeric_limits<double>::max();
             }
             prev = token;

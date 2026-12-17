@@ -25,7 +25,7 @@
 #include <utils/foxtools/fxheader.h>
 #include <utils/gui/events/GUIEvent.h>
 #include <utils/gui/windows/GUIMainWindow.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 
 
 // ===========================================================================
@@ -109,6 +109,15 @@ public:
     /// @brief handle keys
     long onKeyPress(FXObject* o, FXSelector sel, void* data);
 
+    /// @brief handle right button release
+    long onRightBtnRelease(FXObject* o, FXSelector sel, void* data);
+
+    /// @brief handle clear command
+    long onCmdClear(FXObject*, FXSelector, void*);
+
+    /// @brief handle update of clear command
+    long onUpdClear(FXObject* sender, FXSelector, void* data);
+
     /// @brief The text colors used
     static FXHiliteStyle* getStyles();
 
@@ -152,7 +161,9 @@ private:
     };
 
     /// @brief get active string object
+    static bool findObjectTypeID(const FXString& text, const FXint pos, const FXint lineS, const FXint lineE, std::string& id, std::string& type);
     const GUIGlObject* getActiveStringObject(const FXString& text, const FXint pos, const FXint lineS, const FXint lineE) const;
+    bool hasActiveStringObject(const FXString& text, const FXint pos) const;
 
     /// @brief get time string object
     SUMOTime getTimeString(const FXString& text, const FXint pos) const;

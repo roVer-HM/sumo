@@ -183,7 +183,7 @@ title: Changes in the 2009 releases (versions 0.10.0, 0.10.1, 0.10.2, 0.10.3, 0.
     scenarios
 
 - netconvert
-  - prunning on a bounding box was revalidated; tests were added
+  - pruning on a bounding box was revalidated; tests were added
 
 - dfrouter
   - made reading of detector positions more fault-tolerant
@@ -234,7 +234,7 @@ title: Changes in the 2009 releases (versions 0.10.0, 0.10.1, 0.10.2, 0.10.3, 0.
   - changed default simulation end time to INT_MAX
   - simulation stops on running empty only if there is no end time
     specified
-  - closed work on pollutant emission modelling based on HBEFA
+  - closed work on pollutant emission modeling based on HBEFA
 
 - netconvert / Netgen
   - trying to deal with problems on network building; networks are
@@ -327,7 +327,7 @@ title: Changes in the 2009 releases (versions 0.10.0, 0.10.1, 0.10.2, 0.10.3, 0.
   - changed traffic lights computation
   - removed unneeded option **--all-logics**
   - removed "FileErrorReporter" usage
-  - too complicated junctions (\#links\>64) are catched and set to
+  - too complicated junctions (\#links\>64) are caught and set to
     unregulated
   - corrected computation of right-of-way rules
   - solved bug 2392943: netconvert fails when removing edges and guessing ramps

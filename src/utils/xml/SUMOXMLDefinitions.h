@@ -25,6 +25,9 @@
 #pragma once
 #include <config.h>
 #include <bitset>
+#include <map>
+#include <string>
+#include <vector>
 
 #include <utils/common/StringBijection.h>
 #include <utils/common/SequentialStringBijection.h>
@@ -209,6 +212,8 @@ enum SumoXMLTag {
     SUMO_TAG_EDGECONTROL,
     /// @brief the internal state for MSRoutingEngine
     SUMO_TAG_ROUTINGENGINE,
+    /// @brief the arcs of a CCH metric that lag behind the edge speeds
+    SUMO_TAG_CCH_METRIC,
     /// @brief a relation between two edges
     SUMO_TAG_EDGEREL,
     /// @brief a relation between two TAZs
@@ -250,6 +255,8 @@ enum SumoXMLTag {
     SUMO_TAG_POLYTYPE,
     /// @brief connectioon between two lanes
     SUMO_TAG_CONNECTION,
+    /// @brief no connection permitted between two edges
+    SUMO_TAG_PROHIBITED_CONNECTION,
     /// @brief conflict between two connections
     SUMO_TAG_CONFLICT,
     /// @brief prohibition of circulation between two edges
@@ -300,6 +307,7 @@ enum SumoXMLTag {
     SUMO_TAG_DEADLOCK,
     /// @brief Saved driveway information
     SUMO_TAG_DRIVEWAY,
+    SUMO_TAG_ROUTEPART,
     SUMO_TAG_SUBDRIVEWAY,
     /// @brief Link information for state-saving
     SUMO_TAG_LINK,
@@ -373,6 +381,7 @@ enum SumoXMLTag {
     SUMO_TAG_CF_CACC,
     SUMO_TAG_CF_RAIL,
     SUMO_TAG_CF_CC,
+    SUMO_TAG_CF_NASCH,
     /// @}
 
     /// @name Persons
@@ -1250,6 +1259,7 @@ enum SumoXMLAttr {
     SUMO_ATTR_RESISTANCE_COEFFICIENT_LINEAR,
     SUMO_ATTR_RESISTANCE_COEFFICIENT_QUADRATIC,
     SUMO_ATTR_CURVE_RESISTANCE,
+    SUMO_ATTR_CURVE_INTEGRATION,
     SUMO_ATTR_ROECKL_SHARP_RADIUS,
     SUMO_ATTR_ROECKL_NUMERATOR,
     SUMO_ATTR_ROECKL_NUMERATOR_SHARP,
@@ -1276,6 +1286,8 @@ enum SumoXMLAttr {
     SUMO_ATTR_LCA_COOPERATIVE_ROUNDABOUT,
     SUMO_ATTR_LCA_COOPERATIVE_SPEED,
     SUMO_ATTR_LCA_COOPERATIVE_HELPTIME,
+    SUMO_ATTR_LCA_COOPERATIVE_HELPTHRESHOLD,
+    SUMO_ATTR_LCA_COOPERATIVE_MINSPEED,
     SUMO_ATTR_LCA_MAXSPEEDLATSTANDING,
     SUMO_ATTR_LCA_MAXSPEEDLATFACTOR,
     SUMO_ATTR_LCA_MAXDISTLATSTANDING,
@@ -1330,6 +1342,7 @@ enum SumoXMLAttr {
     SUMO_ATTR_ROUTES,
     SUMO_ATTR_VTYPES,
     SUMO_ATTR_NEXT_EDGES,
+    SUMO_ATTR_MESO_TLS,
     SUMO_ATTR_DETERMINISTIC,
     /// @}
 
@@ -1495,6 +1508,7 @@ enum SumoXMLAttr {
     SUMO_ATTR_CONTPOS,
     SUMO_ATTR_HALTING_TIME_THRESHOLD,
     SUMO_ATTR_HALTING_SPEED_THRESHOLD,
+    SUMO_ATTR_HALTING_SPEED_THRESHOLD_RELATIVE,
     SUMO_ATTR_JAM_DIST_THRESHOLD,
     SUMO_ATTR_SHOW_DETECTOR,
     SUMO_ATTR_OPEN_ENTRY,
@@ -1510,7 +1524,6 @@ enum SumoXMLAttr {
 
     SUMO_ATTR_OFF,
     SUMO_ATTR_FRIENDLY_POS,
-    SUMO_ATTR_SPLIT_VTYPE,
     SUMO_ATTR_UNCONTROLLED,
     SUMO_ATTR_PASS,
     SUMO_ATTR_BUS_STOP,
@@ -1891,6 +1904,11 @@ enum SumoXMLAttr {
     SUMO_ATTR_LOADERTIME,
     SUMO_ATTR_ENTRYPOS,
     SUMO_ATTR_ROUTELENGTH,
+    SUMO_ATTR_HEADWAY,
+    SUMO_ATTR_CCH_EFFORT,
+    SUMO_ATTR_CCH_PENDING,
+    SUMO_ATTR_ARCS,
+    SUMO_ATTR_WEIGHTS,
     // @}
 
     //@name meso edge type attributes
@@ -1905,6 +1923,7 @@ enum SumoXMLAttr {
     SUMO_ATTR_MESO_MINOR_PENALTY,
     SUMO_ATTR_MESO_OVERTAKING,
     SUMO_ATTR_MESO_EDGELENGHT,
+    SUMO_ATTR_MESO_LOOKAHEAD,
     // @}
 
     /// @brief invalid attribute, must be the last one
@@ -2668,43 +2687,17 @@ public:
     /// @name Helper functions for ID-string manipulations
     /// @{
 
-    /// @brief whether the given string is a valid id for a network element
-    static bool isValidNetID(const std::string& value);
-
-    /// @brief whether the given string is a valid id for a vehicle or flow
-    static bool isValidVehicleID(const std::string& value);
-
-    /// @brief whether the given string is a valid id for an edge or vehicle type
-    static bool isValidTypeID(const std::string& value);
-
-    /// @brief whether the given string is a valid id for an additional object
-    static bool isValidAdditionalID(const std::string& value);
-
-    /// @brief whether the given string is a valid id for an detector
-    static bool isValidDetectorID(const std::string& value);
-
-    /// @brief whether the given string is a valid attribute for a certain key (for example, a name)
-    static bool isValidAttribute(const std::string& value);
-
-    /// @brief whether the given string is a valid attribute for a filename (for example, a name)
-    static bool isValidFilename(const std::string& value);
-
-    /// @brief whether the given string is a valid list of id for a network (empty aren't allowed)
-    static bool isValidListOfNetIDs(const std::string& value);
-
-    /// @brief whether the given string is a valid list of ids for an edge or vehicle type (empty aren't allowed)
-    static bool isValidListOfTypeID(const std::string& value);
-
-    /// @brief whether the given list of strings is a valid list of ids for an edge or vehicle type (empty aren't allowed)
-    static bool isValidListOfTypeID(const std::vector<std::string>& typeIDs);
-
-    /// @brief whether the given string is a valid key for a parameter
-    static bool isValidParameterKey(const std::string& value);
-
-    /// @brief transform the given string into a valid id for a network element (or any other id)
-    // Replaces all invalid characters for a netID by an underscore, this may violate uniqueness!
-    // Since the netID has the most restrictions, the resulting ID should be valid for the other use cases too
-    static std::string makeValidID(const std::string& value);
+    /** @brief Parses a list of strings for attribute names and sets the relevant bits in the returned mask.
+     *
+     * It honors the special value "all" to set all bits and other special values for predefined bit sets given as parameter
+     *
+     * @param[in] attrList The attribute names and special values
+     * @param[in] desc A descriptive string for the error message if the attribute is unknown
+     * @param[in] special special values for predefined bitsets
+     * @return The corresponding mask of bits being set
+     */
+    static const SumoXMLAttrMask parseWrittenAttributes(const std::vector<std::string>& attrList, const std::string& desc,
+            const std::map<std::string, SumoXMLAttrMask>& special = std::map<std::string, SumoXMLAttrMask>());
 
     /// @brief return the junction id when given an edge of type internal, crossing or WalkingArea
     static std::string getJunctionIDFromInternalEdge(const std::string internalEdge);

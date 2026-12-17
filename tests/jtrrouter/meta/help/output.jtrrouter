@@ -1,4 +1,4 @@
-Eclipse SUMO jtrrouter v1_25_0+0045-28a3daf62ee
+Eclipse SUMO jtrrouter v1_28_0+0202-00ab3302464d
  Copyright (C) 2001-2026 German Aerospace Center (DLR) and others; https://sumo.dlr.de
 Router for the microscopic, multi-modal traffic simulation SUMO based on
  junction turning ratios.
@@ -23,7 +23,7 @@ Input Options:
                                        and trips from FILE(s)
   --phemlight-path FILE               Determines where to load PHEMlight
                                        definitions from
-  --phemlight-year INT                Enable fleet age modelling with the given
+  --phemlight-year INT                Enable fleet age modeling with the given
                                        reference year in PHEMlight5
   --phemlight-temperature FLOAT       Set ambient temperature to correct NOx
                                        emissions in PHEMlight5
@@ -64,7 +64,7 @@ Output Options:
                                        'csv', 'parquet')
   --output.column-header STR          How to derive column headers from
                                        attribute names ('none', 'tag', 'auto',
-                                       'plain')
+                                       'plain', 'full')
   --output.column-separator STR       Separator in CSV output
   -H, --human-readable-time           Write time values as hour:minute:second
                                        or day:hour:minute:second rather than

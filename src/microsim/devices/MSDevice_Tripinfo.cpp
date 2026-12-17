@@ -30,13 +30,13 @@
 #include <microsim/transportables/MSTransportableControl.h>
 #include <mesosim/MEVehicle.h>
 #include <utils/options/OptionsCont.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/xml/SUMOSAXAttributes.h>
 #include "MSDevice_Vehroutes.h"
 #include "MSDevice_Tripinfo.h"
 
 #define NOT_ARRIVED TIME2STEPS(-1)
-#define STATE_EMPTY_ARRIVALLANE "NONE"
+#define STATE_EMPTY_LANE "NONE"
 
 
 // ===========================================================================
@@ -283,7 +283,7 @@ MSDevice_Tripinfo::notifyLeave(SUMOTrafficObject& veh, double /*lastPos*/,
         // @note vehicle may have moved past its arrivalPos during the last step
         // due to non-zero arrivalspeed but we consider it as arrived at the desired position
         // However, vaporization may happen anywhere (via TraCI)
-        if (reason > MSMoveReminder::NOTIFICATION_TELEPORT_ARRIVED) {
+        if (reason > MSMoveReminder::NOTIFICATION_TELEPORT_CONTINUATION_ARRIVED) {
             // vaporized
             myArrivalPos = veh.getPositionOnLane();
         } else {
@@ -316,10 +316,12 @@ MSDevice_Tripinfo::generateOutput(OutputDevice* tripinfoOut) const {
     SUMOTime duration = 0;
     if (myHolder.hasDeparted()) {
         duration = (myArrivalTime == NOT_ARRIVED ? SIMSTEP : myArrivalTime) - myHolder.getDeparture();
+        const SUMOTime drivingDuration = duration - myStoppingTime;
+        const double speed = drivingDuration > 0 ? routeLength / STEPS2TIME(drivingDuration) : 0;
         if (myHolder.getVClass() == SVC_BICYCLE) {
             myBikeCount++;
             myTotalBikeRouteLength += routeLength;
-            myTotalBikeSpeed += routeLength / STEPS2TIME(duration);
+            myTotalBikeSpeed += speed;
             myTotalBikeDuration += duration;
             myTotalBikeWaitingTime += myWaitingTime;
             myTotalBikeTimeLoss += timeLoss;
@@ -327,7 +329,7 @@ MSDevice_Tripinfo::generateOutput(OutputDevice* tripinfoOut) const {
         } else {
             myVehicleCount++;
             myTotalRouteLength += routeLength;
-            myTotalSpeed += routeLength / STEPS2TIME(duration);
+            myTotalSpeed += speed;
             myTotalDuration += duration;
             myTotalWaitingTime += myWaitingTime;
             myTotalTimeLoss += timeLoss;
@@ -391,6 +393,7 @@ MSDevice_Tripinfo::generateOutput(OutputDevice* tripinfoOut) const {
             vaporized = "traci";
             break;
         case MSMoveReminder::NOTIFICATION_TELEPORT_ARRIVED:
+        case MSMoveReminder::NOTIFICATION_TELEPORT_CONTINUATION_ARRIVED:
             vaporized = "teleport";
             break;
         default:
@@ -411,7 +414,7 @@ void
 MSDevice_Tripinfo::generateOutputForUnfinished() {
     MSNet* net = MSNet::getInstance();
     OutputDevice* tripinfoOut = (OptionsCont::getOptions().isSet("tripinfo-output") ?
-                                 &OutputDevice::getDeviceByOption("tripinfo-output") : nullptr);
+                                 &OptionsCont::getDeviceByOption("tripinfo-output") : nullptr);
     myWaitingDepartDelay = 0;
     myUndepartedVehicleCount = 0;
     const bool writeUndeparted = OptionsCont::getOptions().getBool("tripinfo-output.write-undeparted");
@@ -435,7 +438,7 @@ MSDevice_Tripinfo::generateOutputForUnfinished() {
                     }
                     dev->generateOutput(tripinfoOut);
                 }
-                OutputDevice::getDeviceByOption("tripinfo-output").closeTag();
+                OptionsCont::getDeviceByOption("tripinfo-output").closeTag();
             }
         } else {
             myPendingOutput.erase(d);
@@ -814,6 +817,28 @@ MSDevice_Tripinfo::getParameter(const std::string& key) const {
         return toString(myArrivalPosLat);
     } else if (key == toString(SUMO_ATTR_ARRIVALSPEED)) {
         return toString(myArrivalSpeed);
+    } else if (key == "depart") {
+        return toString(STEPS2TIME(myHolder.hasDeparted() ? myHolder.getDeparture() : myHolder.getParameter().depart));
+    } else if (key == "departLane") {
+        return myDepartLane;
+    } else if (key == "departPos") {
+        return toString(myHolder.getDepartPos());
+    } else if (key == "departSpeed") {
+        return toString(myDepartSpeed);
+    } else if (key == "departDelay") {
+        SUMOTime departDelay = myHolder.getDepartDelay();
+        if (!myHolder.hasDeparted()) {
+            departDelay = SIMSTEP - myHolder.getParameter().depart;
+        }
+        return toString(STEPS2TIME(departDelay));
+    } else if (key == "duration") {
+        if (!myHolder.hasDeparted()) {
+            return "0";
+        }
+        const SUMOTime end = (myArrivalTime != NOT_ARRIVED) ? myArrivalTime : SIMSTEP;
+        return toString(STEPS2TIME(end - myHolder.getDeparture()));
+    } else if (key == "rerouteNo") {
+        return toString(myHolder.getNumberReroutes());
     }
     throw InvalidArgument("Parameter '" + key + "' is not supported for device of type '" + deviceName() + "'");
 }
@@ -924,14 +949,19 @@ MSDevice_Tripinfo::saveState(OutputDevice& out) const {
     out.writeAttr(SUMO_ATTR_ID, getID());
     if (myHolder.hasDeparted()) {
         std::ostringstream internals;
-        internals << myDepartLane << " ";
+        internals << std::fixed << std::setprecision(gPrecision);
+        // the depart lane is empty if the device was added when loading state
+        internals << (myDepartLane == "" ? STATE_EMPTY_LANE : myDepartLane) << " ";
         if (!MSGlobals::gUseMesoSim) {
             internals << myDepartPosLat << " ";
         }
-        std::string state_arrivalLane = myArrivalLane == "" ? STATE_EMPTY_ARRIVALLANE : myArrivalLane;
+        std::string state_arrivalLane = myArrivalLane == "" ? STATE_EMPTY_LANE : myArrivalLane;
         internals << myDepartSpeed << " " << myRouteLength << " " << myWaitingTime << " " << myAmWaiting << " " << myWaitingCount << " ";
         internals << myStoppingTime << " " << myParkingStarted << " ";
         internals << myArrivalTime << " " << state_arrivalLane << " " << myArrivalPos << " " << myArrivalPosLat << " " << myArrivalSpeed;
+        if (MSGlobals::gUseMesoSim) {
+            internals << " " << myMesoTimeLoss;
+        }
         out.writeAttr(SUMO_ATTR_STATE, internals.str());
     }
     out.closeTag();
@@ -949,7 +979,13 @@ MSDevice_Tripinfo::loadState(const SUMOSAXAttributes& attrs) {
         bis >> myDepartSpeed >> myRouteLength >> myWaitingTime >> myAmWaiting >> myWaitingCount;
         bis >> myStoppingTime >> myParkingStarted;
         bis >> myArrivalTime >> myArrivalLane >> myArrivalPos >> myArrivalPosLat >> myArrivalSpeed;
-        if (myArrivalLane == STATE_EMPTY_ARRIVALLANE) {
+        if (MSGlobals::gUseMesoSim) {
+            bis >> myMesoTimeLoss;
+        }
+        if (myDepartLane == STATE_EMPTY_LANE) {
+            myDepartLane = "";
+        }
+        if (myArrivalLane == STATE_EMPTY_LANE) {
             myArrivalLane = "";
         }
     }

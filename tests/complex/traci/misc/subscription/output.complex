@@ -1,4 +1,3 @@
- Retrying in 1 seconds
 Subscribing to busstop.VAR_LANEPOSITION.
 Subscribing to busstop.ID_COUNT.
 Subscribing to busstop.TRACI_ID_LIST.
@@ -69,6 +68,7 @@ Subscribing to edge.LAST_STEP_OCCUPANCY.
 Subscribing to edge.LAST_STEP_PERSON_ID_LIST.
 Subscribing to edge.LAST_STEP_VEHICLE_ID_LIST.
 Subscribing to edge.LAST_STEP_VEHICLE_NUMBER.
+Subscribing to edge.VAR_MAXSPEED.
 Subscribing to edge.VAR_FRICTION.
 Subscribing to edge.VAR_NOXEMISSION.
 Subscribing to edge.VAR_NOISEEMISSION.
@@ -177,8 +177,11 @@ Subscribing to lanearea.VAR_PARAMETER_WITH_KEY.
 Subscribing to lanearea.VAR_POSITION.
 Expecting failure for lanearea.ADD subscription.
 Could not add subscription. Get Lane Area Detector Variable: unsupported variable 0x80 specified
+Subscribing to meandata.VAR_MEANDATA_LANE.
+Subscribing to meandata.VAR_MEANDATA_VALUES.
 Subscribing to meandata.ID_COUNT.
 Subscribing to meandata.TRACI_ID_LIST.
+Subscribing to meandata.VAR_MEANDATA_IDS.
 Subscribing to meandata.VAR_PARAMETER.
 Subscribing to meandata.VAR_PARAMETER_WITH_KEY.
 Expecting failure for meandata.ADD subscription.
@@ -230,6 +233,7 @@ Subscribing to person.VAR_ACCEL.
 Subscribing to person.VAR_ACTIONSTEPLENGTH.
 Subscribing to person.VAR_ANGLE.
 Subscribing to person.VAR_APPARENT_DECEL.
+Subscribing to person.VAR_ARRIVALPOS.
 Subscribing to person.VAR_BOARDING_DURATION.
 Subscribing to person.VAR_COLOR.
 Subscribing to person.VAR_DECEL.
@@ -423,6 +427,7 @@ Subscribing to vehicle.VAR_EDGE_TRAVELTIME.
 Subscribing to vehicle.VAR_ALLOWED_SPEED.
 Subscribing to vehicle.VAR_ANGLE.
 Subscribing to vehicle.VAR_APPARENT_DECEL.
+Subscribing to vehicle.VAR_ARRIVALPOS.
 Subscribing to vehicle.VAR_BEST_LANES.
 Subscribing to vehicle.VAR_BOARDING_DURATION.
 Subscribing to vehicle.VAR_CO2EMISSION.
@@ -490,6 +495,7 @@ Subscribing to vehicle.VAR_ROUTING_MODE.
 Subscribing to vehicle.VAR_SECURE_GAP.
 Subscribing to vehicle.VAR_SEGMENT_ID.
 Subscribing to vehicle.VAR_SEGMENT_INDEX.
+Subscribing to vehicle.VAR_SHADOW_LANE_ID.
 Subscribing to vehicle.VAR_SHAPECLASS.
 Subscribing to vehicle.VAR_SIGNALS.
 Subscribing to vehicle.VAR_SLOPE.
@@ -628,6 +634,7 @@ Could not add subscription. Get Vehicle Type Variable: unsupported variable 0x80
          27: '',
          61: 1.0,
          62: ('3o_0', ''),
+         65: 13.89,
          67: 90.0,
          82: 3,
          88: -1.0,
@@ -748,7 +755,39 @@ Could not add subscription. Get Vehicle Type Variable: unsupported variable 0x80
                  'r',
                  'r',
                  13.242356285797488),),
-           52: (),
+           52: ('private',
+                'emergency',
+                'authority',
+                'army',
+                'vip',
+                'pedestrian',
+                'passenger',
+                'hov',
+                'taxi',
+                'bus',
+                'coach',
+                'delivery',
+                'truck',
+                'trailer',
+                'motorcycle',
+                'moped',
+                'bicycle',
+                'evehicle',
+                'tram',
+                'rail_urban',
+                'rail',
+                'rail_electric',
+                'rail_fast',
+                'ship',
+                'container',
+                'cable_car',
+                'subway',
+                'aircraft',
+                'wheelchair',
+                'scooter',
+                'drone',
+                'custom1',
+                'custom2'),
            53: (),
            55: ('4si_1',),
            60: ('private',
@@ -828,7 +867,53 @@ Could not add subscription. Get Vehicle Type Variable: unsupported variable 0x80
                 68: 10.0,
                 81: '2si_1',
                 126: ''}}
-{'meandata_0': {0: (), 1: 0, 62: ('3o_0', ''), 126: ''}}
+{'meandata_0': {0: ('meandata_0',),
+                1: 1,
+                22: 12.604700382370503,
+                23: (nan,
+                     nan,
+                     12.604700382370503,
+                     10.323718408159912,
+                     nan,
+                     nan,
+                     nan,
+                     nan,
+                     nan,
+                     nan,
+                     nan,
+                     nan,
+                     62.505,
+                     nan,
+                     nan,
+                     62.505,
+                     nan,
+                     nan,
+                     nan,
+                     27.780000000000005,
+                     nan),
+                24: ('1fi',
+                     '1o',
+                     '1si',
+                     '2fi',
+                     '2o',
+                     '2si',
+                     '3fi',
+                     '3o',
+                     '3si',
+                     '4fi',
+                     '4o',
+                     '4si',
+                     'a',
+                     'b',
+                     'c',
+                     'd',
+                     'e',
+                     'f',
+                     'g',
+                     'h',
+                     'i'),
+                62: ('flow', ''),
+                126: ''}}
 {'multientryexit_0': {0: ('multientryexit_0',),
                       1: 1,
                       16: 0,
@@ -896,6 +981,7 @@ Could not add subscription. Get Vehicle Type Variable: unsupported variable 0x80
               93: 0.5,
               94: 1.0,
               95: 0.0,
+              117: 125.0,
               122: 0.0,
               123: 5.0,
               124: 2.0,
@@ -1114,6 +1200,7 @@ Could not add subscription. Get Vehicle Type Variable: unsupported variable 0x80
                113: 0.0,
                114: 1.750652830884792,
                116: (StopData(lane=1si_0, startPos=99.8, endPos=100.0, stopFlags=3, duration=-0.001),),
+               117: 250.0,
                120: ('', -1.0),
                122: 0.0,
                123: 9.0,
@@ -1128,6 +1215,7 @@ Could not add subscription. Get Vehicle Type Variable: unsupported variable 0x80
                140: 0.8739630791299645,
                146: True,
                149: 6.850652830884791,
+               157: '',
                161: '',
                162: -1073741824,
                177: 1.750652830884792,

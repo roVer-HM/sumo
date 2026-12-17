@@ -150,6 +150,7 @@
         <xsd:attribute name="detectPersons" type="xsd:string" use="optional"/>
         <xsd:attribute name="name" type="xsd:string" use="optional"/>
         <xsd:attribute name="friendlyPos" use="optional" type="boolType"/>
+        <xsd:attribute name="mesoTLS" use="optional" type="boolType"/>
         <!-- allow reading typed detectors (dfrouter/flowrouter) -->
         <xsd:attribute name="type" type="xsd:string" use="optional"/>
     </xsd:complexType>
@@ -276,6 +277,7 @@
         </xsd:attribute>
         <xsd:attribute name="minSamples" type="nonNegativeFloatType" use="optional"/>
         <xsd:attribute name="speedThreshold" type="floatType" use="optional"/>
+        <xsd:attribute name="speedThresholdRelative" type="floatType" use="optional"/>
     </xsd:complexType>
 
     <xsd:complexType name="timedEventType">
@@ -669,7 +671,14 @@
         <xsd:attribute name="active" use="optional" type="boolType"/>
     </xsd:complexType>
 
+    <xsd:complexType name="routePartType">
+        <xsd:attribute name="edges" type="xsd:string" use="optional"/>
+    </xsd:complexType>
+
     <xsd:complexType name="deadlockType">
+        <xsd:sequence>
+            <xsd:element name="routePart" type="routePartType" minOccurs="0" maxOccurs="unbounded"/>
+        </xsd:sequence>
         <xsd:attribute name="time" type="timeType" use="optional"/>
         <xsd:attribute name="vehicles" type="xsd:string" use="optional"/>
         <xsd:attribute name="signals" type="xsd:string" use="required"/>
@@ -690,6 +699,7 @@
         <xsd:attribute name="lineWidth" type="floatType" use="optional"/>
         <xsd:attribute name="imgFile" type="xsd:string" use="optional"/>
         <xsd:attribute name="name" type="xsd:string" use="optional"/>
+        <xsd:attribute name="height" type="floatType" use="optional"/>
     </xsd:complexType>
 
     <xsd:complexType name="poiType">

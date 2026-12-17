@@ -10,7 +10,7 @@ taken in comparison to a plain vehicular simulation.
 
 # Building a network for train simulation
 
-The following section describes network modelling and import for conventional rail operations. [Special consideration for tram simulations are found below](#tram_network_modelling].
+The following section describes network modeling and import for conventional rail operations. [Special consideration for tram simulations are found below](#tram_network_modeling).
 
 ## Railways
 
@@ -95,7 +95,7 @@ Visualization of bidirectional tracks has a distinct [style and dedicated settin
 ### Working with bidirectional tracks in [netedit](../Netedit/index.md)
 
 - To show both edges that constitute a bidirectional track, activate
-  edge visualization option *spread bidirectional railways/roads* (see [visualization settings](../sumo-gui.md#edgelane_visualisation_settings)). Both edges will be
+  edge visualization option *spread bidirectional railways/roads* (see [visualization settings](../sumo-gui.md#edgelane_visualization_settings)). Both edges will be
   drawn narrower and with a side-offset to make them both visible
   without overlap.
    - this is highly recommended when using connection mode to define connections among bidirectional tracks as it's otherwise hard to distinguish the affected edges
@@ -231,13 +231,18 @@ By setting the [netconvert](../netconvert.md)-option **--railway.signals.discard
 
 ### Heuristic generation
 
-By setting the [netconvert](../netconvert.md)-option **--railway.signal.guess-by-stops**, additional signal based on loaded public transport stops.
+By setting the [netconvert](../netconvert.md)-option **--railway.signal.guess.by-stops**, additional signals are generated based on loaded public transport stops.
 Stops are either loaded from the input (i.e. OSM) or with option **--ptstop-files**.
 
 For each public transport stop, at most two signals will be added:
 
-- a signal at the end of the stop edge (unless the node happens to be a switch)
+- a signal at the end of the stop edge
 - a signal at the start of the stop edge or the next upstream edge that is at least 200m upstream of the stop edge end (unless the node happens to be a switch)
+
+!!! note
+    By default, this operation may declare railway switches as rail signals. The switches and signals will continue to work normally but there will be no overlap (Durchrutschweg)
+
+By also setting option **--railway.signal.guess.by-stops.split** the edges will be split in order create suitable rail_signal nodes near the stop location. This also ensures that switches remain uncontrolled.
 
 The minimum distance of 200m between the two signals can be customized with option **--osm.stop-outout.length.train**.
 
@@ -245,7 +250,7 @@ The minimum distance of 200m between the two signals can be customized with opti
 
 In mainline rail operations, a rail signal is located upstream of a conflict point (i.e. a switch) by 50 to 200 meters and even more on high-speed lines. This means it will often be necessary to split an edge so that a new node is created at the exact location where a rail signal is needed (whenever a missing rail signal is added manually). This splitting can be accomplished in [netedit](../Netedit/neteditPopupFunctions.md#split_edge_here) or by loading [split definitions](../Networks/PlainXML.md#road_segment_refining) in netconvert patch file.
 
-An altenative is to define, the switch itself as type `rail_signal` and to move the stop line upstream with [edge attribute `endOffset`](../Networks/PlainXML.md#edge_descriptions). This has several implications:
+An alternative is to define, the switch itself as type `rail_signal` and to move the stop line upstream with [edge attribute `endOffset`](../Networks/PlainXML.md#edge_descriptions). This has several implications:
 
 - it preserves existing network topology and route validity because no new nodes or edges are introduced
 - it requires simulation with [internal links](Intersections.md#internal_links) because vehicles will spend significant time on the greatly enlarged junction (switch) interior.
@@ -298,7 +303,7 @@ Edges can be configured to take part in a [linear
 referencing scheme](https://en.wikipedia.org/wiki/Linear_referencing) by setting their [`distance`-attribute](Distances.md#defining_and_using_linear_coordinates).
 The linear coordinates of a vehicle can be included in [fcd-output](Output/FCDOutput.md#further_options) using option **--fcd-output.distance**.
 
-# Modelling Trains
+# Modeling Trains
 
 There is a dedicated carFollowMode for trains which can be activated by
 setting `carFollowModel="Rail" trainType="<TYPE>"` in the `<vType>` definition. Allowed values for trainType are
@@ -326,10 +331,10 @@ The speeds must be given in m/s whereas the traction and resistance forces are i
 
 Example:
 ```xml
-	<vType id="0" vClass="rail" carFollowModel="Rail" trainType="custom"
-           speedTable="0 2.78 5.56 8.33 11.11 13.89 16.67 19.44 22.22 25 27.78 30.56 33.33"
-           tractionTable="300 300 263 179 135 108 90 77 67.5 60 54 49 45"
-           resistanceTable="2 4 8.5 14 22 31 41.5 54 68 83.5 111 120 140"/>
+<vType id="0" vClass="rail" carFollowModel="Rail" trainType="custom"
+        speedTable="0 2.78 5.56 8.33 11.11 13.89 16.67 19.44 22.22 25 27.78 30.56 33.33"
+        tractionTable="300 300 263 179 135 108 90 77 67.5 60 54 49 45"
+        resistanceTable="2 4 8.5 14 22 31 41.5 54 68 83.5 111 120 140"/>
 ```
 
 ## Custom dynamics model with parameterized curves
@@ -345,8 +350,8 @@ The vType attributes `resCoef_quadratic`, `resCoef_linear` and `resCoef_constant
 
 Example:
 ```xml
-   <vType id="0" vClass="rail" carFollowModel="Rail" trainType="custom" maxPower="2350" maxTraction="150"
-        resCoef_quadratic="0.00028" resCoef_linear="0.00003" resCoef_constant="1.670"/>
+<vType id="0" vClass="rail" carFollowModel="Rail" trainType="custom" maxPower="2350" maxTraction="150"
+    resCoef_quadratic="0.00028" resCoef_linear="0.00003" resCoef_constant="1.670"/>
 ```
 
 ## Curve Resistance
@@ -359,32 +364,35 @@ The formula is computed from vType attributes as follows:
 For a curve radius below attribute `roeckl_sharp_radius`, the values `roeckl_numerator_sharp` and `roeckl_offset_sharp` are used instead.
 All defaults are given below. They are tailored to mainline rail on a gauge of 1,435mmm
 
+By default, curvature will be integrated over at least *100m*. If the geometry data of the network is very sparse it may be necessary to set a larger value using vType attribute `curveIntegration`.
+
 !!! caution
     For rail networks with lower gauge and very shape turns (or rolling stock with short wheel base), the values should be adapted. Attempting to compute resistance for a radius below the offset value will raise a warning.
 
-| Attribute Name  | Default Value          | 
-| ------------------- | ------------------ | 
-| curveResistance     | 0                  | 
-| roeckl_sharp_radius | 300                | 
-| roeckl_numerator    | 6380               | 
-| roeckl_numerator_sharp | 4910            | 
-| roeckl_offset | 55                       | 
-| roeckl_offset_sharp | 30                 | 
+| Attribute Name  | Default Value          |
+| ------------------- | ------------------ |
+| curveResistance     | 0                  |
+| curveIntegration    | 100                |
+| roeckl_sharp_radius | 300                |
+| roeckl_numerator    | 6380               |
+| roeckl_numerator_sharp | 4910            |
+| roeckl_offset | 55                       |
+| roeckl_offset_sharp | 30                 |
 
 
 ## Effects of train length
 
-The length of a train has several imporant effects on a railway simulation:
+The length of a train has several important effects on a railway simulation:
 
 - **block occupancy**: A longer train takes up more space and takes longer to completely pass a signal block which impacts capacity
-- **speed limits**: The maximum permitted speed for a train is the mimimum of all edges that it occupies (Whereas for road vehicles, only the speed at the front edge is considered).
-- **reversal after a swich**: In order to turn a "sharp corner" at a switch, a train must completely pass the switch and the reverse. The route of train must contain enough edges on the facing side (with one entering track) to let the whole length of the train pass the switch before reversal is possible.
+- **speed limits**: The maximum permitted speed for a train is the minimum of all edges that it occupies (Whereas for road vehicles, only the speed at the front edge is considered).
+- **reversal after a switch**: In order to turn a "sharp corner" at a switch, a train must completely pass the switch and the reverse. The route of train must contain enough edges on the facing side (with one entering track) to let the whole length of the train pass the switch before reversal is possible.
 - **stopping after reversal**: After reversal, the front and the rear of the train exchange their positions. This may cause the head of the train to skip past a stop edge and cause this stop to be skipped if the route does not go far enough past the stop (it is therefore recommended to always stop *before* the reversal).
 
 ## Train Schedules
 
 Train schedules are defined in the same way as for any other type of [public transport](Public_Transport.md#public_transport_schedules).
-For long-distance trains that pass stations or other operation control points without scheduled stops, it may be useful to add [waypoints](../Definition_of_Vehicles%2C_Vehicle_Types%2C_and_Routes.md#waypoints) to their route. This faciliates computing intermediate edges between stops and results in additional data points for [stop-output](Output/StopOutput.md).
+For long-distance trains that pass stations or other operation control points without scheduled stops, it may be useful to add [waypoints](../Definition_of_Vehicles%2C_Vehicle_Types%2C_and_Routes.md#waypoints) to their route. This facilitates computing intermediate edges between stops and results in additional data points for [stop-output](Output/StopOutput.md).
 
 <img src="../images/schedule_until.png" width="500px"/>
 
@@ -537,16 +545,16 @@ Constraints can be generated using the tool [generateRailSignalConstraints.py](.
 ## Tram Behavior
 
 Operationally, there are many similarities between tram and conventional/heavy rail operations with regard to track networks and signaling at conflict points.
-The main difference is that trams are not separated by blocks when following each other. To reflect this in sumo, rail signals on tram tracks are automatically put into [moving block mode](#moving_block_mode) (This is configured with option **--railsignal.moving-block.default-classes**). Tram rail signals are still needed to regulate bidirectional access to single-track sections and they can be used to guard crossing and merging conflicts. However, fewer rail signals are needed compared to a convential rail simulation because block length is not a critical efficiency factor in one-directional operations.
+The main difference is that trams are not separated by blocks when following each other. To reflect this in sumo, rail signals on tram tracks are automatically put into [moving block mode](#moving_block_mode) (This is configured with option **--railsignal.moving-block.default-classes**). Tram rail signals are still needed to regulate bidirectional access to single-track sections and they can be used to guard crossing and merging conflicts. However, fewer rail signals are needed compared to a conventional rail simulation because block length is not a critical efficiency factor in one-directional operations.
 
-## Tram Network modelling
+## Tram Network modeling
 
-In many parts of the world, OSM data does not provide information of signaling infrastructure for tram networks. To achieve smooth operations at conflict points without rail signals, [netconvert](../netconvert.md) sets merging conflicts to junction type 'zipper'. The vehicle classes elible for this behavior are configured with netconvert option **--railway.signal.permit-unsignalized** (default *tram,cable_car*).
+In many parts of the world, OSM data does not provide information of signaling infrastructure for tram networks. To achieve smooth operations at conflict points without rail signals, [netconvert](../netconvert.md) sets merging conflicts to junction type 'zipper'. The vehicle classes eligible for this behavior are configured with netconvert option **--railway.signal.permit-unsignalized** (default *tram,cable_car*).
 
 For many tram networks (i.e. with single track sections), this type of conflict handling is not sufficient and rail signals must be added. This can be done manually with netedit or with the tool
 [patchRailConflicts.py](../Tools/Railways.md#patchrailconflictspy).
 
-To simplify tram simulations where rail signals have been added selectively and some conflicts are regulared with zipper junctions, sumo option **--railsignal.moving-block.max-dist** (default *200*) can be used. Rail signal in moving block mode will disregard conflicts at junction type `zipper` if they are beyond the configured maximum distance.
+To simplify tram simulations where rail signals have been added selectively and some conflicts are regulated with zipper junctions, sumo option **--railsignal.moving-block.max-dist** (default *200*) can be used. Rail signal in moving block mode will disregard conflicts at junction type `zipper` if they are beyond the configured maximum distance.
 
 # Deadlocks
 
@@ -663,7 +671,7 @@ The following Objects provide extra information in their context menu to help un
   - **driveWays blocking DRIVEWAY_ID**: the list of foe driveways which are blocking the requested driveway with DRIVEWAY_ID
 
 !!! note
-    Street coloring mode [*by insertion backlog*](../sumo-gui.md#edgelane_visualisation_settings) helps to identify the tracks on which insertion is currently blocked.
+    Street coloring mode [*by insertion backlog*](../sumo-gui.md#edgelane_visualization_settings) helps to identify the tracks on which insertion is currently blocked.
 
 ## Abstract Networks
 
@@ -683,7 +691,7 @@ Rail simulation provides optional outputs related to driveways (Fahrstraßen)
 
 ## railsignal-block-output
 
-By setting option **--railsignal-block-output FILE**, an output file that contains informations for every drivway / signaling block is written.
+By setting option **--railsignal-block-output FILE**, an output file that contains information for every driveway / signaling block is written.
 
 | Element / Attribute Name  | Value Type                                | Description                            |
 | --------------- | --------------------------------------------------- | -------------------------------------- |
@@ -699,7 +707,7 @@ By setting option **--railsignal-block-output FILE**, an output file that contai
 | siding / start            | edgeID                                    | The edge on which that siding starts |
 | siding / end              | edgeID                                    | The edge on which that siding ends |
 | siding / length           | float                                     | The length of the siding in meters (a Train may not use a siding if it is shorter than it's own length) |
-| deadlock / foes           | list of driveWay ids                      | The list of foe driveways that could create a deadlock toghether with the current driveway. If all foes are occupied, the current driveway must not be entered (only present when [`<deadlock>` elements](#deadlock_prevention) where loaded into the simulation |
+| deadlock / foes           | list of driveWay ids                      | The list of foe driveways that could create a deadlock together with the current driveway. If all foes are occupied, the current driveway must not be entered (only present when [`<deadlock>` elements](#deadlock_prevention) where loaded into the simulation) |
 
 ### Driveway IDs
 
@@ -709,7 +717,7 @@ By setting option **--railsignal-block-output FILE**, an output file that contai
 
 ## railsignal-vehicle-output
 
-By setting option **--railsignal-vehicle-output FILE**, an output file that contains occupancy informations for every driveway is written.
+By setting option **--railsignal-vehicle-output FILE**, an output file that contains occupancy information for every driveway is written.
 This file provides the times whenever a vehicle has entered or left a driveway.
 
 | Element / Attribute Name  | Value Type                                | Description                            |
@@ -745,9 +753,12 @@ used. The attribute `source` must be set to the ID of the junction the rail sign
 # Limitations
 
 - Individual rail cars / coupling / uncoupling cannot currently be modeled
-- Distant signals (Vorsignale) are not modelled. Instead trains act as if always having full visibility onto the next main signal
-- Delay of railroad switches is not modelled
-- Overlap (Durchrutschweg) after a rail signal (which guarantuess safety if a red signal is violated), is currently not modelled by the rail signal safety assessment
+- Distant signals (Vorsignale) are not modeled. Instead trains act as if always having full visibility onto the next main signal
+- Trains immediately accelerate once their next signal shows green (proceed)
+- Braking curves assume constant deceleration, Trains drive at maximum physically safe speed.
+- Driver effects during braking (staying below a mandatory braking curve to avoid forced braking) are not modeled
+- Delay of railroad switches is not modeled
+- Overlap (Durchrutschweg) after a rail signal (which guarantees safety if a red signal is violated), is currently not modeled by the rail signal safety assessment
 - Axle counters are assumed after every signal and every railway switch and correspondingly, partial driveways (Teilfahrstraßen) are used in the most efficient manner
-- Stretching and shorting of long trains is not modelled
-- Operational restrictings on reversing trains (Shunting) are not modelled. Trains may reverse according to their defined route and move at normal speeds / acceleration in either direction (subject to rail signal safety rules).
+- Stretching and shortening of long trains is not modeled
+- Operational restrictions on reversing trains (Shunting) are not modeled. Trains may reverse according to their defined route and move at normal speeds / acceleration in either direction (subject to rail signal safety rules).

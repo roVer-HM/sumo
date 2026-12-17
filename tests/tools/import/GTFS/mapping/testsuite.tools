@@ -20,11 +20,17 @@ stops_looped_laterCloser
 # use candiate stop locations to restrict mapping
 stops_gtfs_ids
 
+# see #18237
+stops_gtfs_ids2
+
 # load stops with invalid sequence numbers
 bad_sequence
 
 # load stops with invalid timing
 invalid_timing
+
+# run the same route twice with different timing
+different_timing
 
 # test routes if the vehicle class is disallowed on some lanes
 vclass_disallowed
@@ -38,17 +44,32 @@ parking
 # set long-duration stops to parking 
 parking_threshold
 
+# set long-duration stops to parking  based on estimated time of arrival
+parking_threshold_estimate_arrival
+
 # set stops to parking
 load_stops_add_missing
 
 # import public transport using a network that doesn't cover all stops
 subnet
 
+# import public transport using a network that doesn't cover all stops
+subnet_minStops2
+
+# import public transport using a network that doesn't cover all stops
+subnet_minStops3
+
 # test case from the berlin sbahn network
 sbahn
 
 # test case from the berlin sbahn network (#16544)
 sbahn2
+
+# input where type is 109 but the network is rail (#18292)
+sbahn_marbach
+
+# see #18446
+Wernigerode
 
 # consecutive stops on the same edge should not cause mapping failure (#17540)
 duplicate_edge
@@ -61,6 +82,9 @@ detour_remove
 
 # warn about large detour (#17567)
 detour_edgeNotFound
+
+# see #18240
+detour_edgeNotFound_cached
 
 # see #17560
 sbahn_routingType
@@ -76,3 +100,9 @@ radius_next_stop_ignore_dist
 
 # test reading gzipped input
 mergedCSVgz
+
+# when stopping on an edge that requires reversal, stop before the reversal rather than after it to avoid skipping (for long trains)
+stop_before_reversal
+
+# mapping without --stops should not create large detours for a short increase in placement accuracy (#18341)
+corner_no_stops

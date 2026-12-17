@@ -1,4 +1,4 @@
-Eclipse SUMO sumo v1_27_0+0202-1c25520502a
+Eclipse SUMO sumo v1_28_0+0406-987ab849ff4
  Copyright (C) 2001-2026 German Aerospace Center (DLR) and others; https://sumo.dlr.de
 A microscopic, multi-modal traffic simulation.
 
@@ -17,7 +17,11 @@ Configuration Options:
 Input Options:
   -n, --net-file FILE                  Load road network description from FILE
   -r, --route-files FILE               Load routes descriptions from FILE(s)
+  --ignore.routeelements               Ignore route elements during loading of
+                                        sumo-configs
   -a, --additional-files FILE          Load further descriptions from FILE(s)
+  --ignore.additionalelements          Ignore additional elements during
+                                        loading of sumo-configs
   -w, --weight-files FILE              Load edge/lane weights for online
                                         rerouting from FILE
   -x, --weight-attribute STR           Name of the xml attribute which gives
@@ -54,7 +58,7 @@ Output Options:
                                         'csv', 'parquet')
   --output.column-header STR           How to derive column headers from
                                         attribute names ('none', 'tag', 'auto',
-                                        'plain')
+                                        'plain', 'full')
   --output.column-separator STR        Separator in CSV output
   -H, --human-readable-time            Write time values as hour:minute:second
                                         or day:hour:minute:second rather than
@@ -127,6 +131,19 @@ Output Options:
                                         (experimental)
   --queue-output.period TIME           Save vehicle queues with the given
                                         period
+  --queue-output.aggregation TIME      Write aggregated queue length statistics
+                                        (max, median, 95th percentile) per edge
+                                        for the given period (e.g. a traffic
+                                        light cycle) instead of per-timestep
+                                        data
+  --queue-output.speed-threshold FLOAT  Maximum speed for counting a vehicle as
+                                        queued
+  --queue-output.percentile FLOAT      The percentile (0-100) to report as
+                                        percentileQueueLength in aggregated
+                                        queue output
+  --queue-output.skip-empty            Do not save data for time steps /
+                                        intervals which have no queue (required
+                                        for column based output formats)
   --vtk-output FILE                    Save complete vehicle positions
                                         inclusive speed values in the VTK Format
                                         (usage: /path/out will produce
@@ -268,8 +285,6 @@ Processing Options:
                                         access)
   --max-num-vehicles INT               Delay vehicle insertion to stay within
                                         the given maximum number
-  --max-num-persons INT                Delay person insertion to stay within
-                                        the given maximum number
   --max-num-teleports INT              Abort the simulation if the given
                                         maximum number of teleports is exceeded
   --scale FLOAT                        Scale demand by the given factor (by
@@ -297,10 +312,6 @@ Processing Options:
   --time-to-teleport.remove-constraint  Whether rail-signal-constraint based
                                         deadlocks shall be cleared by removing a
                                         constraint
-  --time-to-teleport.ride TIME         The waiting time after which persons /
-                                        containers waiting for a pickup are
-                                        teleported. Negative values disable
-                                        teleporting
   --time-to-teleport.bidi TIME         The waiting time after which vehicles on
                                         bidirectional edges are teleported
   --time-to-teleport.railsignal-deadlock TIME  The waiting time after which
@@ -351,6 +362,9 @@ Processing Options:
   --railsignal.default-classes STR[]   List vehicle classes that uses
                                         block-based insertion checks even when
                                         the network has no rail signals for them
+  --slope-centered                     Compute slope at the vehicle center of
+                                        mass instead of integrating over front
+                                        and back
   --time-to-impatience TIME            Specify how long a vehicle may wait
                                         until impatience grows from 0 to 1,
                                         defaults to 300, non-positive values
@@ -395,9 +409,126 @@ Processing Options:
                                         ended times when given
   --use-stop-started                   Override stop arrival times with stop
                                         started times when given
+  --mapmatch.distance FLOAT            Maximum distance when mapping input
+                                        coordinates (fromXY etc.) to the road
+                                        network
+  --mapmatch.junctions                 Match positions to junctions instead of
+                                        edges
+  --mapmatch.taz                       Match positions to taz instead of edges
+  --weights.turnaround-penalty FLOAT   Apply the given time penalty when
+                                        computing routing costs for turnaround
+                                        internal lanes
+  --weights.reversal-penalty FLOAT     Apply the given time penalty when
+                                        computing routing costs for train
+                                        reversal. Negative values disable
+                                        reversal
+
+Routing Options:
+  --routing-algorithm STR              Select among routing algorithms
+                                        ['dijkstra', 'astar', 'CH', 'CHWrapper',
+                                        'CCH']
+  --weights.random-factor FLOAT        Edge weights for routing are dynamically
+                                        disturbed by a random factor drawn
+                                        uniformly from [1,FLOAT)
+  --weights.random-factor.dynamic      When using option
+                                        --weights.random-factor, vary the
+                                        randomness over time
+  --weights.minor-penalty FLOAT        Apply the given time penalty when
+                                        computing minimum routing costs for
+                                        minor-link internal lanes
+  --weights.tls-penalty FLOAT          Apply scaled travel time penalties based
+                                        on green split when computing minimum
+                                        routing costs for internal lanes at
+                                        traffic lights
+  --weights.priority-factor FLOAT      Consider edge priorities in addition to
+                                        travel times, weighted by factor
+  --weights.separate-turns FLOAT       Distinguish travel time by turn
+                                        direction and shift a fraction of the
+                                        estimated time loss ahead of the
+                                        intersection onto the internal edges
+  --astar.all-distances FILE           Initialize lookup table for astar from
+                                        the given file (generated by marouter
+                                        --all-pairs-output)
+  --astar.landmark-distances FILE      Initialize lookup table for astar
+                                        ALT-variant from the given file
+  --railway.max-train-length FLOAT     Use FLOAT as a maximum train length when
+                                        initializing the railway router
+  --replay-rerouting                   Replay exact rerouting sequence from
+                                        vehroute-output
+  --device.rerouting.probability FLOAT  The probability for a vehicle to have a
+                                        'rerouting' device
+  --device.rerouting.explicit STR[]    Assign a 'rerouting' device to named
+                                        vehicles
+  --device.rerouting.deterministic     The 'rerouting' devices are set
+                                        deterministic using a fraction of 1000
+  --device.rerouting.period TIME       The period with which the vehicle shall
+                                        be rerouted
+  --device.rerouting.pre-period TIME   The rerouting period before depart
+  --device.rerouting.adaptation-weight FLOAT  The weight of prior edge weights
+                                        for exponential moving average
+  --device.rerouting.adaptation-steps INT  The number of steps for moving
+                                        average weight of prior edge weights
+  --device.rerouting.adaptation-interval TIME  The interval for updating the
+                                        edge weights
+  --device.rerouting.cch-update-threshold.factor FLOAT  Only propagate an arc
+                                        weight into the CCH metric if it changed
+                                        by more than the given factor
+  --device.rerouting.cch-update-threshold.constant TIME  Only propagate an arc
+                                        weight into the CCH metric if it changed
+                                        by more than the given TIME
+  --device.rerouting.cch-ensemble INT  Keep this many frozen
+                                        weights.random-factor realizations (CCH
+                                        metrics) per vehicle type and assign
+                                        vehicles to them by a stable id hash
+  --device.rerouting.threshold.factor FLOAT  Only reroute if the new route is
+                                        faster than the current route by the
+                                        given factor
+  --device.rerouting.threshold.constant TIME  Only reroute if the new route is
+                                        faster than the current route by the
+                                        given TIME
+  --device.rerouting.invalidation      Only perform a periodic reroute when the
+                                        current route's remaining cost has
+                                        drifted beyond the threshold (cheap
+                                        re-scoring gate before the full reroute)
+  --device.rerouting.with-taz          Use zones (districts) as routing start-
+                                        and endpoints
+  --device.rerouting.mode STR          Set routing flags (8 ignores temporary
+                                        blockages)
+  --device.rerouting.init-with-loaded-weights  Use weight files given with
+                                        option --weight-files for initializing
+                                        edge weights
+  --device.rerouting.threads INT       The number of parallel execution threads
+                                        used for rerouting
+  --device.rerouting.synchronize       Let rerouting happen at the same time
+                                        for all vehicles
+  --device.rerouting.railsignal        Allow rerouting triggered by rail
+                                        signals.
+  --device.rerouting.bike-speeds       Compute separate average speeds for
+                                        bicycles
+  --device.rerouting.output FILE       Save adapting weights to FILE
+  --person-device.rerouting.probability FLOAT  The probability for a person to
+                                        have a 'rerouting' device
+  --person-device.rerouting.explicit STR[]  Assign a 'rerouting' device to
+                                        named persons
+  --person-device.rerouting.deterministic  The 'rerouting' devices are set
+                                        deterministic using a fraction of 1000
+  --person-device.rerouting.period TIME  The period with which the person shall
+                                        be rerouted
+  --person-device.rerouting.mode STR   Set routing flags (8 ignores temporary
+                                        blockages)
+  --person-device.rerouting.scope STR  Which part of the person plan is to be
+                                        replaced (stage, sequence, or trip)
+
+Persons Options:
+  --max-num-persons INT                Delay person insertion to stay within
+                                        the given maximum number
+  --time-to-teleport.ride TIME         The waiting time after which persons /
+                                        containers waiting for a pickup are
+                                        teleported. Negative values disable
+                                        teleporting
   --pedestrian.model STR               Select among pedestrian models
                                         ['nonInteracting', 'striping',
-                                        'jupedsim', 'remote']
+                                        'jupedsim']
   --pedestrian.timegap-crossing FLOAT  Minimal acceptable gap (in seconds)
                                         between two vehicles before starting to
                                         cross
@@ -441,10 +572,7 @@ Processing Options:
   --pedestrian.jupedsim.exit-tolerance FLOAT  The distance to accept the
                                         JuPedSim arrival point (in meters)
   --pedestrian.jupedsim.model STR      The submodel to use in JuPedSim
-                                        ('CollisionFreeSpeed',
-                                        'CollisionFreeSpeedV2',
-                                        'GeneralizedCentrifugalForce',
-                                        'SocialForce')
+                                        (default: 'CollisionFreeSpeedModel')
   --pedestrian.jupedsim.strength-neighbor-repulsion FLOAT  The neighbor
                                         repulsion strength of the JuPedSim model
   --pedestrian.jupedsim.range-neighbor-repulsion FLOAT  The neighbor repulsion
@@ -456,51 +584,10 @@ Processing Options:
   --ride.stop-tolerance FLOAT          Tolerance to apply when matching
                                         pedestrian and vehicle positions on
                                         boarding at individual stops
-  --mapmatch.distance FLOAT            Maximum distance when mapping input
-                                        coordinates (fromXY etc.) to the road
-                                        network
-  --mapmatch.junctions                 Match positions to junctions instead of
-                                        edges
-  --mapmatch.taz                       Match positions to taz instead of edges
-  --weights.turnaround-penalty FLOAT   Apply the given time penalty when
-                                        computing routing costs for turnaround
-                                        internal lanes
-  --weights.reversal-penalty FLOAT     Apply the given time penalty when
-                                        computing routing costs for train
-                                        reversal. Negative values disable
-                                        reversal
-  --persontrip.walk-opposite-factor FLOAT  Use FLOAT as a factor on walking
-                                        speed against vehicle traffic direction
-
-Routing Options:
-  --routing-algorithm STR              Select among routing algorithms
-                                        ['dijkstra', 'astar', 'CH', 'CHWrapper']
-  --weights.random-factor FLOAT        Edge weights for routing are dynamically
-                                        disturbed by a random factor drawn
-                                        uniformly from [1,FLOAT)
-  --weights.random-factor.dynamic      When using option
-                                        --weights.random-factor, vary the
-                                        randomness over time
-  --weights.minor-penalty FLOAT        Apply the given time penalty when
-                                        computing minimum routing costs for
-                                        minor-link internal lanes
-  --weights.tls-penalty FLOAT          Apply scaled travel time penalties based
-                                        on green split when computing minimum
-                                        routing costs for internal lanes at
-                                        traffic lights
-  --weights.priority-factor FLOAT      Consider edge priorities in addition to
-                                        travel times, weighted by factor
-  --weights.separate-turns FLOAT       Distinguish travel time by turn
-                                        direction and shift a fraction of the
-                                        estimated time loss ahead of the
-                                        intersection onto the internal edges
-  --astar.all-distances FILE           Initialize lookup table for astar from
-                                        the given file (generated by marouter
-                                        --all-pairs-output)
-  --astar.landmark-distances FILE      Initialize lookup table for astar
-                                        ALT-variant from the given file
   --persontrip.walkfactor FLOAT        Use FLOAT as a factor on pedestrian
                                         maximum speed during intermodal routing
+  --persontrip.walk-opposite-factor FLOAT  Use FLOAT as a factor on walking
+                                        speed against vehicle traffic direction
   --persontrip.transfer.car-walk STR[]  Where are mode changes from car to
                                         walking allowed (possible values:
                                         'parkingAreas', 'ptStops',
@@ -518,59 +605,6 @@ Routing Options:
   --persontrip.ride-public-line        Only use the intended public transport
                                         line rather than any alternative line
                                         that stops at the destination
-  --railway.max-train-length FLOAT     Use FLOAT as a maximum train length when
-                                        initializing the railway router
-  --replay-rerouting                   Replay exact rerouting sequence from
-                                        vehroute-output
-  --device.rerouting.probability FLOAT  The probability for a vehicle to have a
-                                        'rerouting' device
-  --device.rerouting.explicit STR[]    Assign a 'rerouting' device to named
-                                        vehicles
-  --device.rerouting.deterministic     The 'rerouting' devices are set
-                                        deterministic using a fraction of 1000
-  --device.rerouting.period TIME       The period with which the vehicle shall
-                                        be rerouted
-  --device.rerouting.pre-period TIME   The rerouting period before depart
-  --device.rerouting.adaptation-weight FLOAT  The weight of prior edge weights
-                                        for exponential moving average
-  --device.rerouting.adaptation-steps INT  The number of steps for moving
-                                        average weight of prior edge weights
-  --device.rerouting.adaptation-interval TIME  The interval for updating the
-                                        edge weights
-  --device.rerouting.threshold.factor FLOAT  Only reroute if the new route is
-                                        faster than the current route by the
-                                        given factor
-  --device.rerouting.threshold.constant TIME  Only reroute if the new route is
-                                        faster than the current route by the
-                                        given TIME
-  --device.rerouting.with-taz          Use zones (districts) as routing start-
-                                        and endpoints
-  --device.rerouting.mode STR          Set routing flags (8 ignores temporary
-                                        blockages)
-  --device.rerouting.init-with-loaded-weights  Use weight files given with
-                                        option --weight-files for initializing
-                                        edge weights
-  --device.rerouting.threads INT       The number of parallel execution threads
-                                        used for rerouting
-  --device.rerouting.synchronize       Let rerouting happen at the same time
-                                        for all vehicles
-  --device.rerouting.railsignal        Allow rerouting triggered by rail
-                                        signals.
-  --device.rerouting.bike-speeds       Compute separate average speeds for
-                                        bicycles
-  --device.rerouting.output FILE       Save adapting weights to FILE
-  --person-device.rerouting.probability FLOAT  The probability for a person to
-                                        have a 'rerouting' device
-  --person-device.rerouting.explicit STR[]  Assign a 'rerouting' device to
-                                        named persons
-  --person-device.rerouting.deterministic  The 'rerouting' devices are set
-                                        deterministic using a fraction of 1000
-  --person-device.rerouting.period TIME  The period with which the person shall
-                                        be rerouted
-  --person-device.rerouting.mode STR   Set routing flags (8 ignores temporary
-                                        blockages)
-  --person-device.rerouting.scope STR  Which part of the person plan is to be
-                                        replaced (stage, sequence, or trip)
 
 Report Options:
   -v, --verbose                        Switches to verbose output
@@ -612,8 +646,8 @@ Emissions Options:
                                         (legacy) unit l instead of mg
   --phemlight-path FILE                Determines where to load PHEMlight
                                         definitions from
-  --phemlight-year INT                 Enable fleet age modelling with the
-                                        given reference year in PHEMlight5
+  --phemlight-year INT                 Enable fleet age modeling with the given
+                                        reference year in PHEMlight5
   --phemlight-temperature FLOAT        Set ambient temperature to correct NOx
                                         emissions in PHEMlight5
   --device.emissions.probability FLOAT  The probability for a vehicle to have a
@@ -679,8 +713,6 @@ Battery Options:
                                         restriction)
   --device.stationfinder.repeat TIME   When to trigger a new search if no
                                         station has been found
-  --device.stationfinder.maxChargePower FLOAT  The maximum charging speed of
-                                        the vehicle battery
   --device.stationfinder.chargeType STR  Type of energy transfer
   --device.stationfinder.waitForCharge TIME  After this waiting time vehicle
                                         searches for a new station when the
@@ -987,7 +1019,11 @@ FCD Replay Device Options:
                                         vehicles
   --device.fcd-replay.deterministic    The 'fcd-replay' devices are set
                                         deterministic using a fraction of 1000
-  --device.fcd-replay.file FILE        FCD file to read
+  --device.fcd-replay.files FILE       FCD files to read
+  --device.fcd-replay.consistency STR[]  Values to use when replaying ('all' or
+                                        any combination of 'x', 'y', 'edge',
+                                        'lane', 'speed', 'position', 'angle',
+                                        'type')
 
 TraCI Server Options:
   --remote-port INT                    Enables TraCI Server if set
@@ -995,6 +1031,7 @@ TraCI Server Options:
 
 Mesoscopic Options:
   --mesosim                            Enables mesoscopic simulation
+  --meso-ltm                           Enables the meso-LTM (LIFT) model
   --meso-edgelength FLOAT              Length of an edge segment in mesoscopic
                                         simulation
   --meso-tauff TIME                    Factor for calculating the net free-free
@@ -1012,6 +1049,8 @@ Mesoscopic Options:
                                         (default)
   --meso-multi-queue                   Enable multiple queues at edge ends
   --meso-lane-queue                    Enable separate queues for every lane
+  --meso-lookahead FLOAT               Choose lane queues by the route of the
+                                        vehicle at all turns up to FLOAT m ahead
   --meso-ignore-lanes-by-vclass STR[]  Do not build queues (or reduce capacity)
                                         for lanes allowing only the given
                                         vclasses
@@ -1052,7 +1091,7 @@ Random Number Options:
                                         repeatable simulations).
 
 GUI Only Options:
-  -g, --gui-settings-file FILE         Load visualisation settings from FILE
+  -g, --gui-settings-file FILE         Load visualization settings from FILE
   -Q, --quit-on-end                    Quits the GUI when the simulation stops
   -G, --game                           Start the GUI in gaming mode
   --game.mode STR                      Select the game type ('tls', 'drt')

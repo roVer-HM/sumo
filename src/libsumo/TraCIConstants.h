@@ -801,6 +801,11 @@ TRACI_CONST int VAR_LAST_INTERVAL_TIMELOSS = 0x35;
 // last interval vehicle count(set, get: e1, e2)
 TRACI_CONST int VAR_VIRTUAL_DETECTION = 0x22;
 
+// generic lane attribute access (get: meandata)
+TRACI_CONST int VAR_MEANDATA_LANE = 0x16;
+TRACI_CONST int VAR_MEANDATA_VALUES = 0x17;
+TRACI_CONST int VAR_MEANDATA_IDS = 0x18;
+
 // last step person list (get: edges, vehicles)
 TRACI_CONST int LAST_STEP_PERSON_ID_LIST = 0x1a;
 
@@ -1481,6 +1486,9 @@ TRACI_CONST int VAR_ACCESS_BADGE = 0x9b;
 
 // charging station total power
 TRACI_CONST int VAR_CS_TOTAL_POWER = 0x9c;
+
+// shadow lane (get: vehicle)
+TRACI_CONST int VAR_SHADOW_LANE_ID = 0x9d;
 
 } // namespace libsumo
 

@@ -18,6 +18,8 @@
 //
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementShape.h>
 #include <netedit/frames/common/GNEMoveFrame.h>
@@ -43,23 +45,33 @@ const double GNETAZ::myHintSizeSquared = 0.64;
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNETAZ::GNETAZ(GNENet* net) :
     GNEAdditional(net, SUMO_TAG_TAZ),
-    TesselatedPolygon("", "", RGBColor::BLACK, {}, false, false, 1, Shape::DEFAULT_LAYER, Shape::DEFAULT_ANGLE, Shape::DEFAULT_IMG_FILE, ""),
+    TesselatedPolygon("", "", RGBColor::BLACK, {}, false, false, DEFAULT_LINEWIDTH, DEFAULT_LAYER,
+DEFAULT_ANGLE, DEFAULT_IMG_FILE, "", DEFAULT_HEIGHT, DEFAULT_PARAMETERS),
 myMoveElementShape(new GNEMoveElementShape(this)) {
 }
 
 
-GNETAZ::GNETAZ(const std::string& id, GNENet* net, FileBucket* fileBucket, const PositionVector& shape, const Position& center, const bool fill,
-               const RGBColor& color, const std::string& name, const Parameterised::Map& parameters) :
+GNETAZ::GNETAZ(const std::string& id, GNENet* net, FileBucket* fileBucket, const PositionVector& shape,
+               const Position& center, const bool fill, const RGBColor& color, const std::string& name,
+               const Parameterised::Map& parameters) :
     GNEAdditional(id, net, SUMO_TAG_TAZ, fileBucket, name),
-    TesselatedPolygon(id, "", color, shape, false, fill, 1, Shape::DEFAULT_LAYER, Shape::DEFAULT_ANGLE, Shape::DEFAULT_IMG_FILE, "", parameters),
+    TesselatedPolygon(id, "", color, shape, false, fill, DEFAULT_LINEWIDTH, DEFAULT_LAYER,
+                      DEFAULT_ANGLE, DEFAULT_IMG_FILE, "", DEFAULT_HEIGHT, parameters),
     myMoveElementShape(new GNEMoveElementShape(this, myShape, center, true)) {
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
     // update geometry
     updateGeometry();
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNETAZ::~GNETAZ() {
@@ -127,7 +139,7 @@ GNETAZ::writeAdditional(OutputDevice& device) const {
         sortedSourceSink.second->writeTAZSourceSink(device);
     }
     // write params
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     // close TAZ tag
     device.closeTag();
 }
@@ -240,7 +252,7 @@ GNETAZ::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
     // build common options
-    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, false);
+    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork(), false);
     // create a extra FXMenuCommand if mouse is over a vertex
     const int index = getVertexIndex(myNet->getViewNet()->getPositionInformation(), false);
     if (index != -1) {
@@ -312,6 +324,7 @@ GNETAZ::drawGL(const GUIVisualizationSettings& s) const {
                     const double geometryPointSize = s.neteditSizeSettings.polygonGeometryPointRadius * (moveMode ? 1 : 0.5);
                     // draw geometry points
                     GUIGeometry::drawGeometryPoints(d, myAdditionalGeometry.getShape(), darkerColor, geometryPointSize, TAZExaggeration,
+                                                    myNet->getViewNet()->getNetworkViewOptions().showPolygonSymbols(),
                                                     myNet->getViewNet()->getNetworkViewOptions().editingElevation());
                     // draw dotted contours for geometry points if we're in move mode
                     if (moveMode) {
@@ -333,13 +346,13 @@ GNETAZ::drawGL(const GUIVisualizationSettings& s) const {
                 // set color
                 GLHelper::setColor(darkerColor);
                 // draw circle
-                GLHelper::drawFilledCircleDetailled(d, centerRadius);
+                GLHelper::drawFilledCircleDetailed(d, centerRadius);
                 // move to front
                 glTranslated(0, 0, 0.1);
                 // set color
                 GLHelper::setColor(color);
                 // draw circle
-                GLHelper::drawFilledCircleDetailled(d, centerRadius * 0.8);
+                GLHelper::drawFilledCircleDetailed(d, centerRadius * 0.8);
                 // pop center matrix
                 GLHelper::popMatrix();
             }
@@ -540,14 +553,14 @@ GNETAZ::isValid(SumoXMLAttr key, const std::string& value) {
         case SUMO_ATTR_COLOR:
             return canParse<RGBColor>(value);
         case SUMO_ATTR_NAME:
-            return SUMOXMLDefinitions::isValidAttribute(value);
+            return StringUtils::isValidAttribute(value);
         case SUMO_ATTR_FILL:
             return canParse<bool>(value);
         case SUMO_ATTR_EDGES:
             if (value.empty()) {
                 return true;
             } else {
-                return SUMOXMLDefinitions::isValidListOfTypeID(value);
+                return StringUtils::isValidListOfTypeID(value);
             }
         case GNE_ATTR_EDGES_WITHIN:
             return canParse<bool>(value);

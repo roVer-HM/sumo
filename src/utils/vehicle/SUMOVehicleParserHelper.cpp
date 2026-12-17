@@ -35,7 +35,6 @@
 #include <utils/emissions/PollutantsInterface.h>
 #include <utils/router/IntermodalNetwork.h>
 #include <utils/vehicle/SUMOVTypeParameter.h>
-#include <utils/vehicle/SUMOVehicleParameter.h>
 #include <utils/xml/SUMOSAXAttributes.h>
 
 #include "SUMOVehicleParserHelper.h"
@@ -60,7 +59,7 @@ SUMOVehicleParserHelper::parseFlowAttributes(SumoXMLTag tag, const SUMOSAXAttrib
     const std::string id = attrs.hasAttribute(SUMO_ATTR_ID) ? parseID(attrs, tag) : "";
     // check if ID is valid
     if (!needID || !id.empty()) {
-        if (needID && !SUMOXMLDefinitions::isValidVehicleID(id)) {
+        if (needID && !StringUtils::isValidVehicleID(id)) {
             return handleVehicleError(hardFail, nullptr, "Invalid flow id '" + id + "'.");
         }
         // declare flags
@@ -259,7 +258,8 @@ SUMOVehicleParserHelper::parseFlowAttributes(SumoXMLTag tag, const SUMOSAXAttrib
             } else {
                 flowParameter->parametersSet |= VEHPARS_END_SET;
             }
-        } else if (flowParameter->departProcedure == DepartDefinition::TRIGGERED) {
+        } else if (flowParameter->departProcedure == DepartDefinition::TRIGGERED
+                   || flowParameter->departProcedure == DepartDefinition::CONTAINER_TRIGGERED) {
             if (!hasNumber) {
                 return handleVehicleError(hardFail, flowParameter, toString(tag) + " '" + id + "' with triggered begin must define 'number'.");
             } else {
@@ -396,7 +396,7 @@ SUMOVehicleParserHelper::parseID(const SUMOSAXAttributes& attrs, const SumoXMLTa
     // first check if attrs contain an ID
     if (attrs.hasAttribute(SUMO_ATTR_ID)) {
         id = attrs.get<std::string>(SUMO_ATTR_ID, nullptr, ok);
-        if (SUMOXMLDefinitions::isValidVehicleID(id)) {
+        if (StringUtils::isValidVehicleID(id)) {
             return id;
         } else if (id.empty()) {
             // add extra information for empty IDs
@@ -753,17 +753,22 @@ SUMOVehicleParserHelper::parseCommonAttributes(const SUMOSAXAttributes& attrs, S
 
 
 SUMOVTypeParameter*
-SUMOVehicleParserHelper::beginVTypeParsing(const SUMOSAXAttributes& attrs, const bool hardFail, const std::string& file) {
-    // first obtain ID
-    std::string id = parseID(attrs, SUMO_TAG_VTYPE);
-    // check if ID is valid
+SUMOVehicleParserHelper::beginVTypeParsing(const SUMOSAXAttributes& attrs, const bool hardFail, const std::string& file, const SUMOVTypeParameter* const base) {
+    const std::string id = (attrs.hasAttribute(SUMO_ATTR_ID) || base == nullptr) ? parseID(attrs, SUMO_TAG_VTYPE) : "";
     if (!id.empty()) {
-        SUMOVehicleClass vClass = SVC_PASSENGER;
+        // create vType
+        SUMOVehicleClass vClass = base == nullptr ? SVC_PASSENGER : base->vehicleClass;
         if (attrs.hasAttribute(SUMO_ATTR_VCLASS)) {
             vClass = parseVehicleClass(attrs, id);
         }
-        // create vType
-        SUMOVTypeParameter* vType = new SUMOVTypeParameter(id, vClass);
+        SUMOVTypeParameter* vType;
+        if (base == nullptr) {
+            vType = new SUMOVTypeParameter(id, vClass);
+        } else {
+            vType = new SUMOVTypeParameter(*base);
+            vType->id = id;
+            vType->vehicleClass = vClass;
+        }
         // parse attributes
         if (attrs.hasAttribute(SUMO_ATTR_VCLASS)) {
             vType->parametersSet |= VTYPEPARS_VEHICLECLASS_SET;
@@ -1193,6 +1198,8 @@ SUMOVehicleParserHelper::beginVTypeParsing(const SUMOSAXAttributes& attrs, const
         }
         // all ok, then return vType
         return vType;
+    } else if (base != nullptr) {
+        return const_cast<SUMOVTypeParameter*>(base);
     } else {
         return handleVehicleTypeError(hardFail, nullptr, "VType cannot be created");
     }
@@ -1273,7 +1280,7 @@ SUMOVehicleParserHelper::parseCFMParams(SUMOVTypeParameter* into, const SumoXMLT
             } else if (it == SUMO_ATTR_SPEED_TABLE || it == SUMO_ATTR_TRACTION_TABLE || it == SUMO_ATTR_RESISTANCE_TABLE) {
                 into->cfParameter[it] = parsedCFMAttribute;
             } else if (it == SUMO_ATTR_CF_IDM_STEPPING) {
-                // declare a int in wich save CFM int attribute
+                // declare a int in which save CFM int attribute
                 double CFMDoubleAttribute = -1;
                 try {
                     // obtain CFM attribute in int format
@@ -1296,7 +1303,7 @@ SUMOVehicleParserHelper::parseCFMParams(SUMOVTypeParameter* into, const SumoXMLT
                     return false;
                 }
             } else {
-                // declare a double in wich save CFM float attribute
+                // declare a double in which save CFM float attribute
                 double CFMDoubleAttribute = -1;
                 try {
                     // obtain CFM attribute in double format
@@ -1471,6 +1478,7 @@ SUMOVehicleParserHelper::getAllowedCFModelAttrs() {
         railParams.insert(SUMO_ATTR_RESISTANCE_COEFFICIENT_LINEAR);
         railParams.insert(SUMO_ATTR_RESISTANCE_COEFFICIENT_QUADRATIC);
         railParams.insert(SUMO_ATTR_CURVE_RESISTANCE);
+        railParams.insert(SUMO_ATTR_CURVE_INTEGRATION);
         railParams.insert(SUMO_ATTR_ROECKL_SHARP_RADIUS);
         railParams.insert(SUMO_ATTR_ROECKL_NUMERATOR);
         railParams.insert(SUMO_ATTR_ROECKL_NUMERATOR_SHARP);
@@ -1534,6 +1542,11 @@ SUMOVehicleParserHelper::getAllowedCFModelAttrs() {
         ccParams.insert(SUMO_ATTR_CF_CC_FLATBED_H);
         allowedCFModelAttrs[SUMO_TAG_CF_CC] = ccParams;
         allParams.insert(ccParams.begin(), ccParams.end());
+        // NaSch
+        std::set<SumoXMLAttr> naschParams(genericParams);
+        naschParams.insert(SUMO_ATTR_SIGMA);
+        allowedCFModelAttrs[SUMO_TAG_CF_NASCH] = naschParams;
+        allParams.insert(naschParams.begin(), naschParams.end());
         // last element
         allowedCFModelAttrs[SUMO_TAG_NOTHING] = allParams;
     }
@@ -1563,6 +1576,9 @@ SUMOVehicleParserHelper::parseLCParams(SUMOVTypeParameter* into, LaneChangeModel
         lc2013Params.insert(SUMO_ATTR_LCA_SPEEDGAIN_URGENCY);
         lc2013Params.insert(SUMO_ATTR_LCA_COOPERATIVE_ROUNDABOUT);
         lc2013Params.insert(SUMO_ATTR_LCA_COOPERATIVE_SPEED);
+        lc2013Params.insert(SUMO_ATTR_LCA_COOPERATIVE_HELPTIME);
+        lc2013Params.insert(SUMO_ATTR_LCA_COOPERATIVE_HELPTHRESHOLD);
+        lc2013Params.insert(SUMO_ATTR_LCA_COOPERATIVE_MINSPEED);
         lc2013Params.insert(SUMO_ATTR_LCA_OVERTAKE_RIGHT);
         lc2013Params.insert(SUMO_ATTR_LCA_SIGMA);
         lc2013Params.insert(SUMO_ATTR_LCA_KEEPRIGHT_ACCEPTANCE_TIME);
@@ -1598,7 +1614,7 @@ SUMOVehicleParserHelper::parseLCParams(SUMOVTypeParameter* into, LaneChangeModel
             if (!ok) {
                 return false;
             }
-            // declare a double in wich save CFM attribute
+            // declare a double in which save CFM attribute
             double LCMAttribute = -1;
             try {
                 // obtain CFM attribute in double format
@@ -1669,7 +1685,7 @@ SUMOVehicleParserHelper::parseJMParams(SUMOVTypeParameter* into, const SUMOSAXAt
             if (!ok) {
                 return false;
             }
-            // declare a double in wich save CFM attribute
+            // declare a double in which save CFM attribute
             double JMAttribute = INVALID_DOUBLE;
             try {
                 // obtain CFM attribute in double format
@@ -1860,6 +1876,41 @@ SUMOVehicleParserHelper::parseCarWalkTransfer(const OptionsCont& oc, const bool 
         }
     }
     return carWalk;
+}
+
+
+bool
+SUMOVehicleParserHelper::parseStopTag(const SUMOSAXAttributes& attrs, const SUMOVehicleParameter::Stop* stopParam, SumoXMLTag& tag, std::string& id) {
+    bool ok = true;
+    // dummy stop parameter to hold the attributes
+    SUMOVehicleParameter::Stop stop;
+    if (stopParam != nullptr) {
+        stop = *stopParam;
+    } else {
+        stop.busstop = attrs.getOpt<std::string>(SUMO_ATTR_BUS_STOP, nullptr, ok, "");
+        stop.busstop = attrs.getOpt<std::string>(SUMO_ATTR_TRAIN_STOP, nullptr, ok, stop.busstop); // alias
+        stop.chargingStation = attrs.getOpt<std::string>(SUMO_ATTR_CHARGING_STATION, nullptr, ok, "");
+        stop.overheadWireSegment = attrs.getOpt<std::string>(SUMO_ATTR_OVERHEAD_WIRE_SEGMENT, nullptr, ok, "");
+        stop.containerstop = attrs.getOpt<std::string>(SUMO_ATTR_CONTAINER_STOP, nullptr, ok, "");
+        stop.parkingarea = attrs.getOpt<std::string>(SUMO_ATTR_PARKING_AREA, nullptr, ok, "");
+    }
+    if (stop.busstop != "") {
+        tag = SUMO_TAG_BUS_STOP;
+        id = stop.busstop;
+    } else if (stop.containerstop != "") {
+        tag = SUMO_TAG_CONTAINER_STOP;
+        id = stop.containerstop;
+    } else if (stop.parkingarea != "") {
+        tag = SUMO_TAG_PARKING_AREA;
+        id = stop.parkingarea;
+    } else if (stop.chargingStation != "") {
+        tag = SUMO_TAG_CHARGING_STATION;
+        id = stop.chargingStation;
+    } else if (stop.overheadWireSegment != "") {
+        tag = SUMO_TAG_OVERHEAD_WIRE_SEGMENT;
+        id = stop.overheadWireSegment;
+    }
+    return ok;
 }
 
 

@@ -18,6 +18,8 @@
 //
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementView.h>
 #include <netedit/GNENet.h>
@@ -30,6 +32,10 @@
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNETractionSubstation::GNETractionSubstation(GNENet* net) :
     GNEAdditional(net, SUMO_TAG_TRACTION_SUBSTATION),
     GNEAdditionalSquared(this) {
@@ -46,6 +52,9 @@ GNETractionSubstation::GNETractionSubstation(const std::string& id, GNENet* net,
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNETractionSubstation::~GNETractionSubstation() {
@@ -85,7 +94,7 @@ GNETractionSubstation::writeAdditional(OutputDevice& device) const {
         device.writeAttr(SUMO_ATTR_CURRENTLIMIT, myCurrentLimit);
     }
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     device.closeTag();
 }
 

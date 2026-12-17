@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- generated on 2026-06-14T16:37:03.261565+01:00 by Eclipse SUMO sumo v1_27_0+0202-1c25520502a
+<!-- generated on 2026-11-03T08:48:21.517237+01:00 by Eclipse SUMO sumo v1_28_0+0406-987ab849ff4
 -->
 
 <sumoConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/sumoConfiguration.xsd">
@@ -33,8 +33,14 @@
         <!-- Load routes descriptions from FILE(s) -->
         <route-files value="" synonymes="r routes" type="FILE"/>
 
+        <!-- Ignore route elements during loading of sumo-configs -->
+        <ignore.routeelements value="false" type="BOOL"/>
+
         <!-- Load further descriptions from FILE(s) -->
         <additional-files value="" synonymes="a additional" type="FILE"/>
+
+        <!-- Ignore additional elements during loading of sumo-configs -->
+        <ignore.additionalelements value="false" type="BOOL"/>
 
         <!-- Load edge/lane weights for online rerouting from FILE -->
         <weight-files value="" synonymes="w weights" type="FILE"/>
@@ -81,8 +87,8 @@
         <!-- Defines the standard output format if not derivable from the file name (&apos;xml&apos;, &apos;csv&apos;, &apos;parquet&apos;) -->
         <output.format value="xml" type="STR"/>
 
-        <!-- How to derive column headers from attribute names (&apos;none&apos;, &apos;tag&apos;, &apos;auto&apos;, &apos;plain&apos;) -->
-        <output.column-header value="tag" type="STR"/>
+        <!-- How to derive column headers from attribute names (&apos;none&apos;, &apos;tag&apos;, &apos;auto&apos;, &apos;plain&apos;, &apos;full&apos;) -->
+        <output.column-header value="auto" type="STR"/>
 
         <!-- Separator in CSV output -->
         <output.column-separator value=";" type="STR"/>
@@ -200,6 +206,18 @@
 
         <!-- Save vehicle queues with the given period -->
         <queue-output.period value="-1" type="TIME"/>
+
+        <!-- Write aggregated queue length statistics (max, median, 95th percentile) per edge for the given period (e.g. a traffic light cycle) instead of per-timestep data -->
+        <queue-output.aggregation value="-1" type="TIME"/>
+
+        <!-- Maximum speed for counting a vehicle as queued -->
+        <queue-output.speed-threshold value="1.38889" type="FLOAT"/>
+
+        <!-- The percentile (0-100) to report as percentileQueueLength in aggregated queue output -->
+        <queue-output.percentile value="95" type="FLOAT"/>
+
+        <!-- Do not save data for time steps / intervals which have no queue (required for column based output formats) -->
+        <queue-output.skip-empty value="false" type="BOOL"/>
 
         <!-- Save complete vehicle positions inclusive speed values in the VTK Format (usage: /path/out will produce /path/out_$TIMESTEP$.vtp files) -->
         <vtk-output value="" type="FILE"/>
@@ -426,9 +444,6 @@
         <!-- Delay vehicle insertion to stay within the given maximum number -->
         <max-num-vehicles value="-1" type="INT"/>
 
-        <!-- Delay person insertion to stay within the given maximum number -->
-        <max-num-persons value="-1" type="INT"/>
-
         <!-- Abort the simulation if the given maximum number of teleports is exceeded -->
         <max-num-teleports value="-1" type="INT"/>
 
@@ -455,9 +470,6 @@
 
         <!-- Whether rail-signal-constraint based deadlocks shall be cleared by removing a constraint -->
         <time-to-teleport.remove-constraint value="false" type="BOOL"/>
-
-        <!-- The waiting time after which persons / containers waiting for a pickup are teleported. Negative values disable teleporting -->
-        <time-to-teleport.ride value="-1" type="TIME"/>
 
         <!-- The waiting time after which vehicles on bidirectional edges are teleported -->
         <time-to-teleport.bidi value="-1" type="TIME"/>
@@ -528,6 +540,9 @@
         <!-- List vehicle classes that uses block-based insertion checks even when the network has no rail signals for them -->
         <railsignal.default-classes value="rail,rail_fast,rail_electric,rail_urban,subway" type="STR[]"/>
 
+        <!-- Compute slope at the vehicle center of mass instead of integrating over front and back -->
+        <slope-centered value="false" type="BOOL"/>
+
         <!-- Specify how long a vehicle may wait until impatience grows from 0 to 1, defaults to 300, non-positive values disable impatience growth -->
         <time-to-impatience value="180" type="TIME"/>
 
@@ -570,7 +585,151 @@
         <!-- Override stop arrival times with stop started times when given -->
         <use-stop-started value="false" type="BOOL"/>
 
-        <!-- Select among pedestrian models [&apos;nonInteracting&apos;, &apos;striping&apos;, &apos;jupedsim&apos;, &apos;remote&apos;] -->
+        <!-- Maximum distance when mapping input coordinates (fromXY etc.) to the road network -->
+        <mapmatch.distance value="100" type="FLOAT"/>
+
+        <!-- Match positions to junctions instead of edges -->
+        <mapmatch.junctions value="false" type="BOOL"/>
+
+        <!-- Match positions to taz instead of edges -->
+        <mapmatch.taz value="false" type="BOOL"/>
+
+        <!-- Apply the given time penalty when computing routing costs for turnaround internal lanes -->
+        <weights.turnaround-penalty value="5" type="FLOAT"/>
+
+        <!-- Apply the given time penalty when computing routing costs for train reversal. Negative values disable reversal -->
+        <weights.reversal-penalty value="60" type="FLOAT"/>
+
+    </processing>
+
+    <routing>
+        <!-- Select among routing algorithms [&apos;dijkstra&apos;, &apos;astar&apos;, &apos;CH&apos;, &apos;CHWrapper&apos;, &apos;CCH&apos;] -->
+        <routing-algorithm value="dijkstra" type="STR"/>
+
+        <!-- Edge weights for routing are dynamically disturbed by a random factor drawn uniformly from [1,FLOAT) -->
+        <weights.random-factor value="1" type="FLOAT"/>
+
+        <!-- When using option --weights.random-factor, vary the randomness over time -->
+        <weights.random-factor.dynamic value="false" type="BOOL"/>
+
+        <!-- Apply the given time penalty when computing minimum routing costs for minor-link internal lanes -->
+        <weights.minor-penalty value="1.5" type="FLOAT"/>
+
+        <!-- Apply scaled travel time penalties based on green split when computing minimum routing costs for internal lanes at traffic lights -->
+        <weights.tls-penalty value="0" type="FLOAT"/>
+
+        <!-- Consider edge priorities in addition to travel times, weighted by factor -->
+        <weights.priority-factor value="0" type="FLOAT"/>
+
+        <!-- Distinguish travel time by turn direction and shift a fraction of the estimated time loss ahead of the intersection onto the internal edges -->
+        <weights.separate-turns value="0" type="FLOAT"/>
+
+        <!-- Initialize lookup table for astar from the given file (generated by marouter --all-pairs-output) -->
+        <astar.all-distances value="" type="FILE"/>
+
+        <!-- Initialize lookup table for astar ALT-variant from the given file -->
+        <astar.landmark-distances value="" type="FILE"/>
+
+        <!-- Use FLOAT as a maximum train length when initializing the railway router -->
+        <railway.max-train-length value="1000" type="FLOAT"/>
+
+        <!-- Replay exact rerouting sequence from vehroute-output -->
+        <replay-rerouting value="false" type="BOOL"/>
+
+        <!-- The probability for a vehicle to have a &apos;rerouting&apos; device -->
+        <device.rerouting.probability value="-1" type="FLOAT"/>
+
+        <!-- Assign a &apos;rerouting&apos; device to named vehicles -->
+        <device.rerouting.explicit value="" synonymes="device.rerouting.knownveh" deprecated="device.rerouting.knownveh" type="STR[]"/>
+
+        <!-- The &apos;rerouting&apos; devices are set deterministic using a fraction of 1000 -->
+        <device.rerouting.deterministic value="false" type="BOOL"/>
+
+        <!-- The period with which the vehicle shall be rerouted -->
+        <device.rerouting.period value="0" synonymes="device.routing.period" deprecated="device.routing.period" type="TIME"/>
+
+        <!-- The rerouting period before depart -->
+        <device.rerouting.pre-period value="60" synonymes="device.routing.pre-period" deprecated="device.routing.pre-period" type="TIME"/>
+
+        <!-- The weight of prior edge weights for exponential moving average -->
+        <device.rerouting.adaptation-weight value="0" synonymes="device.routing.adaptation-weight" deprecated="device.routing.adaptation-weight" type="FLOAT"/>
+
+        <!-- The number of steps for moving average weight of prior edge weights -->
+        <device.rerouting.adaptation-steps value="180" synonymes="device.routing.adaptation-steps" deprecated="device.routing.adaptation-steps" type="INT"/>
+
+        <!-- The interval for updating the edge weights -->
+        <device.rerouting.adaptation-interval value="1" synonymes="device.routing.adaptation-interval" deprecated="device.routing.adaptation-interval" type="TIME"/>
+
+        <!-- Only propagate an arc weight into the CCH metric if it changed by more than the given factor -->
+        <device.rerouting.cch-update-threshold.factor value="1" type="FLOAT"/>
+
+        <!-- Only propagate an arc weight into the CCH metric if it changed by more than the given TIME -->
+        <device.rerouting.cch-update-threshold.constant value="0" type="TIME"/>
+
+        <!-- Keep this many frozen weights.random-factor realizations (CCH metrics) per vehicle type and assign vehicles to them by a stable id hash -->
+        <device.rerouting.cch-ensemble value="1" type="INT"/>
+
+        <!-- Only reroute if the new route is faster than the current route by the given factor -->
+        <device.rerouting.threshold.factor value="1" type="FLOAT"/>
+
+        <!-- Only reroute if the new route is faster than the current route by the given TIME -->
+        <device.rerouting.threshold.constant value="0" type="TIME"/>
+
+        <!-- Only perform a periodic reroute when the current route&apos;s remaining cost has drifted beyond the threshold (cheap re-scoring gate before the full reroute) -->
+        <device.rerouting.invalidation value="false" type="BOOL"/>
+
+        <!-- Use zones (districts) as routing start- and endpoints -->
+        <device.rerouting.with-taz value="false" synonymes="device.routing.with-taz with-taz" deprecated="device.routing.with-taz" type="BOOL"/>
+
+        <!-- Set routing flags (8 ignores temporary blockages) -->
+        <device.rerouting.mode value="0" type="STR"/>
+
+        <!-- Use weight files given with option --weight-files for initializing edge weights -->
+        <device.rerouting.init-with-loaded-weights value="false" type="BOOL"/>
+
+        <!-- The number of parallel execution threads used for rerouting -->
+        <device.rerouting.threads value="0" synonymes="routing-threads" type="INT"/>
+
+        <!-- Let rerouting happen at the same time for all vehicles -->
+        <device.rerouting.synchronize value="false" type="BOOL"/>
+
+        <!-- Allow rerouting triggered by rail signals. -->
+        <device.rerouting.railsignal value="false" type="BOOL"/>
+
+        <!-- Compute separate average speeds for bicycles -->
+        <device.rerouting.bike-speeds value="false" type="BOOL"/>
+
+        <!-- Save adapting weights to FILE -->
+        <device.rerouting.output value="" type="FILE"/>
+
+        <!-- The probability for a person to have a &apos;rerouting&apos; device -->
+        <person-device.rerouting.probability value="-1" type="FLOAT"/>
+
+        <!-- Assign a &apos;rerouting&apos; device to named persons -->
+        <person-device.rerouting.explicit value="" synonymes="person-device.rerouting.knownveh" deprecated="person-device.rerouting.knownveh" type="STR[]"/>
+
+        <!-- The &apos;rerouting&apos; devices are set deterministic using a fraction of 1000 -->
+        <person-device.rerouting.deterministic value="false" type="BOOL"/>
+
+        <!-- The period with which the person shall be rerouted -->
+        <person-device.rerouting.period value="0" synonymes="person-device.routing.period" deprecated="person-device.routing.period" type="TIME"/>
+
+        <!-- Set routing flags (8 ignores temporary blockages) -->
+        <person-device.rerouting.mode value="0" type="STR"/>
+
+        <!-- Which part of the person plan is to be replaced (stage, sequence, or trip) -->
+        <person-device.rerouting.scope value="stage" type="STR"/>
+
+    </routing>
+
+    <persons>
+        <!-- Delay person insertion to stay within the given maximum number -->
+        <max-num-persons value="-1" type="INT"/>
+
+        <!-- The waiting time after which persons / containers waiting for a pickup are teleported. Negative values disable teleporting -->
+        <time-to-teleport.ride value="-1" type="TIME"/>
+
+        <!-- Select among pedestrian models [&apos;nonInteracting&apos;, &apos;striping&apos;, &apos;jupedsim&apos;] -->
         <pedestrian.model value="striping" type="STR"/>
 
         <!-- Minimal acceptable gap (in seconds) between two vehicles before starting to cross -->
@@ -618,8 +777,8 @@
         <!-- The distance to accept the JuPedSim arrival point (in meters) -->
         <pedestrian.jupedsim.exit-tolerance value="1" type="FLOAT"/>
 
-        <!-- The submodel to use in JuPedSim (&apos;CollisionFreeSpeed&apos;, &apos;CollisionFreeSpeedV2&apos;, &apos;GeneralizedCentrifugalForce&apos;, &apos;SocialForce&apos;) -->
-        <pedestrian.jupedsim.model value="CollisionFreeSpeed" type="STR"/>
+        <!-- The submodel to use in JuPedSim (default: &apos;CollisionFreeSpeedModel&apos;) -->
+        <pedestrian.jupedsim.model value="CollisionFreeSpeedModel" type="STR"/>
 
         <!-- The neighbor repulsion strength of the JuPedSim model -->
         <pedestrian.jupedsim.strength-neighbor-repulsion value="8" type="FLOAT"/>
@@ -636,56 +795,11 @@
         <!-- Tolerance to apply when matching pedestrian and vehicle positions on boarding at individual stops -->
         <ride.stop-tolerance value="10" type="FLOAT"/>
 
-        <!-- Maximum distance when mapping input coordinates (fromXY etc.) to the road network -->
-        <mapmatch.distance value="100" type="FLOAT"/>
-
-        <!-- Match positions to junctions instead of edges -->
-        <mapmatch.junctions value="false" type="BOOL"/>
-
-        <!-- Match positions to taz instead of edges -->
-        <mapmatch.taz value="false" type="BOOL"/>
-
-        <!-- Apply the given time penalty when computing routing costs for turnaround internal lanes -->
-        <weights.turnaround-penalty value="5" type="FLOAT"/>
-
-        <!-- Apply the given time penalty when computing routing costs for train reversal. Negative values disable reversal -->
-        <weights.reversal-penalty value="60" type="FLOAT"/>
+        <!-- Use FLOAT as a factor on pedestrian maximum speed during intermodal routing -->
+        <persontrip.walkfactor value="0.75" type="FLOAT"/>
 
         <!-- Use FLOAT as a factor on walking speed against vehicle traffic direction -->
         <persontrip.walk-opposite-factor value="1" type="FLOAT"/>
-
-    </processing>
-
-    <routing>
-        <!-- Select among routing algorithms [&apos;dijkstra&apos;, &apos;astar&apos;, &apos;CH&apos;, &apos;CHWrapper&apos;] -->
-        <routing-algorithm value="dijkstra" type="STR"/>
-
-        <!-- Edge weights for routing are dynamically disturbed by a random factor drawn uniformly from [1,FLOAT) -->
-        <weights.random-factor value="1" type="FLOAT"/>
-
-        <!-- When using option --weights.random-factor, vary the randomness over time -->
-        <weights.random-factor.dynamic value="false" type="BOOL"/>
-
-        <!-- Apply the given time penalty when computing minimum routing costs for minor-link internal lanes -->
-        <weights.minor-penalty value="1.5" type="FLOAT"/>
-
-        <!-- Apply scaled travel time penalties based on green split when computing minimum routing costs for internal lanes at traffic lights -->
-        <weights.tls-penalty value="0" type="FLOAT"/>
-
-        <!-- Consider edge priorities in addition to travel times, weighted by factor -->
-        <weights.priority-factor value="0" type="FLOAT"/>
-
-        <!-- Distinguish travel time by turn direction and shift a fraction of the estimated time loss ahead of the intersection onto the internal edges -->
-        <weights.separate-turns value="0" type="FLOAT"/>
-
-        <!-- Initialize lookup table for astar from the given file (generated by marouter --all-pairs-output) -->
-        <astar.all-distances value="" type="FILE"/>
-
-        <!-- Initialize lookup table for astar ALT-variant from the given file -->
-        <astar.landmark-distances value="" type="FILE"/>
-
-        <!-- Use FLOAT as a factor on pedestrian maximum speed during intermodal routing -->
-        <persontrip.walkfactor value="0.75" type="FLOAT"/>
 
         <!-- Where are mode changes from car to walking allowed (possible values: &apos;parkingAreas&apos;, &apos;ptStops&apos;, &apos;allJunctions&apos; and combinations) -->
         <persontrip.transfer.car-walk value="parkingAreas" type="STR[]"/>
@@ -705,85 +819,7 @@
         <!-- Only use the intended public transport line rather than any alternative line that stops at the destination -->
         <persontrip.ride-public-line value="false" type="BOOL"/>
 
-        <!-- Use FLOAT as a maximum train length when initializing the railway router -->
-        <railway.max-train-length value="1000" type="FLOAT"/>
-
-        <!-- Replay exact rerouting sequence from vehroute-output -->
-        <replay-rerouting value="false" type="BOOL"/>
-
-        <!-- The probability for a vehicle to have a &apos;rerouting&apos; device -->
-        <device.rerouting.probability value="-1" type="FLOAT"/>
-
-        <!-- Assign a &apos;rerouting&apos; device to named vehicles -->
-        <device.rerouting.explicit value="" synonymes="device.rerouting.knownveh" deprecated="device.rerouting.knownveh" type="STR[]"/>
-
-        <!-- The &apos;rerouting&apos; devices are set deterministic using a fraction of 1000 -->
-        <device.rerouting.deterministic value="false" type="BOOL"/>
-
-        <!-- The period with which the vehicle shall be rerouted -->
-        <device.rerouting.period value="0" synonymes="device.routing.period" deprecated="device.routing.period" type="TIME"/>
-
-        <!-- The rerouting period before depart -->
-        <device.rerouting.pre-period value="60" synonymes="device.routing.pre-period" deprecated="device.routing.pre-period" type="TIME"/>
-
-        <!-- The weight of prior edge weights for exponential moving average -->
-        <device.rerouting.adaptation-weight value="0" synonymes="device.routing.adaptation-weight" deprecated="device.routing.adaptation-weight" type="FLOAT"/>
-
-        <!-- The number of steps for moving average weight of prior edge weights -->
-        <device.rerouting.adaptation-steps value="180" synonymes="device.routing.adaptation-steps" deprecated="device.routing.adaptation-steps" type="INT"/>
-
-        <!-- The interval for updating the edge weights -->
-        <device.rerouting.adaptation-interval value="1" synonymes="device.routing.adaptation-interval" deprecated="device.routing.adaptation-interval" type="TIME"/>
-
-        <!-- Only reroute if the new route is faster than the current route by the given factor -->
-        <device.rerouting.threshold.factor value="1" type="FLOAT"/>
-
-        <!-- Only reroute if the new route is faster than the current route by the given TIME -->
-        <device.rerouting.threshold.constant value="0" type="TIME"/>
-
-        <!-- Use zones (districts) as routing start- and endpoints -->
-        <device.rerouting.with-taz value="false" synonymes="device.routing.with-taz with-taz" deprecated="device.routing.with-taz" type="BOOL"/>
-
-        <!-- Set routing flags (8 ignores temporary blockages) -->
-        <device.rerouting.mode value="0" type="STR"/>
-
-        <!-- Use weight files given with option --weight-files for initializing edge weights -->
-        <device.rerouting.init-with-loaded-weights value="false" type="BOOL"/>
-
-        <!-- The number of parallel execution threads used for rerouting -->
-        <device.rerouting.threads value="0" synonymes="routing-threads" type="INT"/>
-
-        <!-- Let rerouting happen at the same time for all vehicles -->
-        <device.rerouting.synchronize value="false" type="BOOL"/>
-
-        <!-- Allow rerouting triggered by rail signals. -->
-        <device.rerouting.railsignal value="false" type="BOOL"/>
-
-        <!-- Compute separate average speeds for bicycles -->
-        <device.rerouting.bike-speeds value="false" type="BOOL"/>
-
-        <!-- Save adapting weights to FILE -->
-        <device.rerouting.output value="" type="FILE"/>
-
-        <!-- The probability for a person to have a &apos;rerouting&apos; device -->
-        <person-device.rerouting.probability value="-1" type="FLOAT"/>
-
-        <!-- Assign a &apos;rerouting&apos; device to named persons -->
-        <person-device.rerouting.explicit value="" synonymes="person-device.rerouting.knownveh" deprecated="person-device.rerouting.knownveh" type="STR[]"/>
-
-        <!-- The &apos;rerouting&apos; devices are set deterministic using a fraction of 1000 -->
-        <person-device.rerouting.deterministic value="false" type="BOOL"/>
-
-        <!-- The period with which the person shall be rerouted -->
-        <person-device.rerouting.period value="0" synonymes="person-device.routing.period" deprecated="person-device.routing.period" type="TIME"/>
-
-        <!-- Set routing flags (8 ignores temporary blockages) -->
-        <person-device.rerouting.mode value="0" type="STR"/>
-
-        <!-- Which part of the person plan is to be replaced (stage, sequence, or trip) -->
-        <person-device.rerouting.scope value="stage" type="STR"/>
-
-    </routing>
+    </persons>
 
     <report>
         <!-- Switches to verbose output -->
@@ -852,7 +888,7 @@
         <!-- Determines where to load PHEMlight definitions from -->
         <phemlight-path value="./PHEMlight/" type="FILE"/>
 
-        <!-- Enable fleet age modelling with the given reference year in PHEMlight5 -->
+        <!-- Enable fleet age modeling with the given reference year in PHEMlight5 -->
         <phemlight-year value="0" type="INT"/>
 
         <!-- Set ambient temperature to correct NOx emissions in PHEMlight5 -->
@@ -953,9 +989,6 @@
 
         <!-- When to trigger a new search if no station has been found -->
         <device.stationfinder.repeat value="60" type="TIME"/>
-
-        <!-- The maximum charging speed of the vehicle battery -->
-        <device.stationfinder.maxChargePower value="100000" type="FLOAT"/>
 
         <!-- Type of energy transfer -->
         <device.stationfinder.chargeType value="charging" type="STR"/>
@@ -1359,8 +1392,11 @@
         <!-- The &apos;fcd-replay&apos; devices are set deterministic using a fraction of 1000 -->
         <device.fcd-replay.deterministic value="false" type="BOOL"/>
 
-        <!-- FCD file to read -->
-        <device.fcd-replay.file value="" type="FILE"/>
+        <!-- FCD files to read -->
+        <device.fcd-replay.files value="" synonymes="device.fcd-replay.file" type="FILE"/>
+
+        <!-- Values to use when replaying (&apos;all&apos; or any combination of &apos;x&apos;, &apos;y&apos;, &apos;edge&apos;, &apos;lane&apos;, &apos;speed&apos;, &apos;position&apos;, &apos;angle&apos;, &apos;type&apos;) -->
+        <device.fcd-replay.consistency value="all" type="STR[]"/>
 
     </fcd_replay_device>
 
@@ -1376,6 +1412,9 @@
     <mesoscopic>
         <!-- Enables mesoscopic simulation -->
         <mesosim value="false" type="BOOL"/>
+
+        <!-- Enables the meso-LTM (LIFT) model -->
+        <meso-ltm value="false" type="BOOL"/>
 
         <!-- Length of an edge segment in mesoscopic simulation -->
         <meso-edgelength value="98" type="FLOAT"/>
@@ -1400,6 +1439,9 @@
 
         <!-- Enable separate queues for every lane -->
         <meso-lane-queue value="false" type="BOOL"/>
+
+        <!-- Choose lane queues by the route of the vehicle at all turns up to FLOAT m ahead -->
+        <meso-lookahead value="0" type="FLOAT"/>
 
         <!-- Do not build queues (or reduce capacity) for lanes allowing only the given vclasses -->
         <meso-ignore-lanes-by-vclass value="pedestrian,bicycle" synonymes="meso.ignore-lanes.by-vclass" type="STR[]"/>
@@ -1443,7 +1485,7 @@
     </random_number>
 
     <gui_only>
-        <!-- Load visualisation settings from FILE -->
+        <!-- Load visualization settings from FILE -->
         <gui-settings-file value="" synonymes="g" type="FILE"/>
 
         <!-- Quits the GUI when the simulation stops -->

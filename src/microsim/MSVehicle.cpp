@@ -47,9 +47,10 @@
 #include <utils/common/StringUtils.h>
 #include <utils/common/StdDefs.h>
 #include <utils/geom/GeomHelper.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/xml/SUMOSAXAttributes.h>
 #include <utils/vehicle/SUMOVehicleParserHelper.h>
+#include <utils/sysframe/XMLHelpers.h>
 #include <microsim/lcmodels/MSAbstractLaneChangeModel.h>
 #include <microsim/transportables/MSPerson.h>
 #include <microsim/transportables/MSPModel.h>
@@ -1094,7 +1095,7 @@ MSVehicle::hasValidRouteStart(std::string& msg) {
         if (myParameter->departLaneProcedure == DepartLaneDefinition::GIVEN
                 || (myParameter->departLaneProcedure == DepartLaneDefinition::DEFAULT && MSEdge::getDefaultDepartLaneDefinition() == DepartLaneDefinition::GIVEN)) {
             if ((*myCurrEdge)->getDepartLane(*this) == nullptr) {
-                msg = "Invalid departlane definition for vehicle '" + getID() + "'.";
+                msg = "Invalid departLane definition for vehicle '" + getID() + "'.";
                 if (myParameter->departLane >= (int)(*myCurrEdge)->getLanes().size()) {
                     myRouteValidity |= ROUTE_START_INVALID_LANE;
                 } else {
@@ -1230,6 +1231,17 @@ MSVehicle::getSlope() const {
     }
     if (myLane == nullptr) {
         return 0;
+    }
+    if (MSGlobals::gSlopeCentered) {
+        MSLane* centerLane = myLane;
+        double centerPos = getPositionOnLane() - getLength() / 2;
+        int furtherIndex = 0;
+        while (centerPos < 0 && furtherIndex < (int)myFurtherLanes.size()) {
+            centerLane = myFurtherLanes[furtherIndex];
+            centerPos += centerLane->getLength();
+            furtherIndex++;
+        }
+        return centerLane->getShape().slopeDegreeAtOffset(centerLane->interpolateLanePosToGeometryPos(centerPos));
     }
     const double posLat = myState.myPosLat; // @todo get rid of the '-'
     Position p1 = getPosition();
@@ -2841,12 +2853,11 @@ MSVehicle::planMoveInternal(const SUMOTime t, MSLeaderInfo ahead, DriveItemVecto
                       << "' is " << laneStopOffset << " (-> stopDist=" << stopDist << ")" << std::endl;
         }
 #endif
-        if (isRail()
-                && !lane->isInternal()) {
+        if (isRail() && !lane->isInternal()) {
             // check for train direction reversal
             if (lane->getBidiLane() != nullptr
                     && (*link)->getLane()->getBidiLane() == lane) {
-                double vMustReverse = getCarFollowModel().stopSpeed(this, getSpeed(), seen - POSITION_EPS);
+                double vMustReverse = getCarFollowModel().stopSpeed(this, getSpeed(), seen - NUMERICAL_EPS);
                 if (seen < 1) {
                     mustSeeBeforeReversal = 2 * seen + getLength();
                 }
@@ -2858,14 +2869,17 @@ MSVehicle::planMoveInternal(const SUMOTime t, MSLeaderInfo ahead, DriveItemVecto
                                 && seen > SPEED2DIST(v));
         }
 
-        bool canReverseEventually = false;
-        const double vReverse = checkReversal(canReverseEventually, laneMaxV, seen);
-        v = MIN2(v, vReverse);
+        if (!planningToStop) {
+            // no need to slow down for reversal if we are alrady slowing down for a stop
+            bool canReverseEventually = false;
+            const double vReverse = checkReversal(canReverseEventually, laneMaxV, seen);
+            v = MIN2(v, vReverse);
 #ifdef DEBUG_PLAN_MOVE
-        if (DEBUG_COND) {
-            std::cout << SIMTIME << " veh=" << getID() << " canReverseEventually=" << canReverseEventually << " v=" << v << "\n";
-        }
+            if (DEBUG_COND) {
+                std::cout << SIMTIME << " veh=" << getID() << " canReverseEventually=" << canReverseEventually << " v=" << v << "\n";
+            }
 #endif
+        }
 
         // check whether we need to slow down in order to finish a continuous lane change
         if (myLaneChangeModel->isChangingLanes()) {
@@ -3796,7 +3810,8 @@ MSVehicle::processLinkApproaches(double& vSafe, double& vSafeMin, double& vSafeM
                     const double shadowLatPos = getLateralPositionOnLane() - myLaneChangeModel->getShadowDirection() * 0.5 * (
                                                     myLane->getWidth() + myLaneChangeModel->getShadowLane()->getWidth());
                     opened = yellow || influencerPrio || (opened && parallelLink->opened(dpi.myArrivalTime, dpi.myArrivalSpeed, dpi.getLeaveSpeed(),
-                                                          getVehicleType().getLength(), getImpatience(),
+                                                          getVehicleType().getLength(),
+                                                          canBrake ? getImpatience() : 1,
                                                           cfModel.getMaxDecel(),
                                                           getWaitingTimeFor(link), shadowLatPos, nullptr,
                                                           ignoreRedLink, this, dpi.myDistance));
@@ -3823,6 +3838,7 @@ MSVehicle::processLinkApproaches(double& vSafe, double& vSafeMin, double& vSafeM
                           << " lastContMajor=" << link->lastWasContMajor()
                           << " isCont=" << link->isCont()
                           << " ignoreRed=" << ignoreRedLink
+                          << " canBrake=" << canBrake
                           << "\n";
             }
 #endif
@@ -4335,9 +4351,9 @@ MSVehicle::checkReversal(bool& canReverse, double speedThreshold, double seen) c
         //if (isSelected()) std::cout << "   check1 passed\n";
 
         // ensure that the vehicle is fully on bidi edges that allow reversal
-        const int neededFutureRoute = 1 + (int)(MSGlobals::gUsingInternalLanes
-                                                ? myFurtherLanes.size()
-                                                : ceil((double)myFurtherLanes.size() / 2.0));
+        const int neededFutureRoute = 1 + (int)(MSGlobals::gUsingInternalLanes && MSNet::getInstance()->hasInternalLinks()
+                                                ? ceil((double)myFurtherLanes.size() / 2.0)
+                                                : myFurtherLanes.size());
         const int remainingRoute = int(myRoute->end() - myCurrEdge) - 1;
         if (remainingRoute < neededFutureRoute) {
 #ifdef DEBUG_REVERSE_BIDI
@@ -4639,9 +4655,6 @@ MSVehicle::executeMove() {
     // or in front of which we need to stop.
     double vSafeMinDist = 0;
 
-    // myAngle will be subsequently be updated by movement and entering new lanes or sublane-changing
-    myLastAngle = myRawAngle;
-
     if (myActionStep) {
         // Actuate control (i.e. choose bounds for safe speed in current simstep (euler), resp. after current sim step (ballistic))
         processLinkApproaches(vSafe, vSafeMin, vSafeMinDist);
@@ -4826,7 +4839,7 @@ MSVehicle::executeMove() {
         // State needs to be reset for all vehicles before the next call to MSEdgeControl::changeLanes
         if (myActionStep) {
             // check (#2681): Can this be skipped?
-            myLaneChangeModel->prepareStep();
+            myLaneChangeModel->prepareStep(oldLaneMaybeOpposite->getRNG());
         } else {
             myLaneChangeModel->resetSpeedLat();
 #ifdef DEBUG_ACTIONSTEPS
@@ -4886,9 +4899,12 @@ MSVehicle::executeMove() {
             myLaneChangeModel->updateShadowLane();
         }
     }
-    workOnMoveReminders(myState.myPos - myState.myLastCoveredDist, myState.myPos, myState.mySpeed);
+    // myAngle was already updated. Update lastAngle so moveRemindes have consisent angleDiff (after finalizeSpeed because it uses the old angles)
+    myLastAngle = myRawAngle;
     // store angle before lane changing
     myRawAngle = myAngle;
+
+    workOnMoveReminders(myState.myPos - myState.myLastCoveredDist, myState.myPos, myState.mySpeed);
     // Return whether the vehicle did move to another lane
     return myLane != oldLane;
 }
@@ -5483,14 +5499,35 @@ MSVehicle::setApproachingForAllLinks() {
     if (!myActionStep) {
         return;
     }
-    removeApproachingInformation(myLFLinkLanesPrev);
-    for (DriveProcessItem& dpi : myLFLinkLanes) {
+    // links approached in both steps are updated in place, the others are removed
+    auto approaches = [](const DriveItemVector & items, DriveItemVector::const_iterator end, const MSLink * link) {
+        for (DriveItemVector::const_iterator it = items.begin(); it != end; ++it) {
+            if (it->myLink == link) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const DriveProcessItem& dpi : myLFLinkLanesPrev) {
+        if (dpi.myLink != nullptr && !approaches(myLFLinkLanes, myLFLinkLanes.end(), dpi.myLink)) {
+            dpi.myLink->removeApproaching(this);
+        }
+    }
+    myLaneChangeModel->removeShadowApproachingInformation();
+    for (DriveItemVector::iterator it = myLFLinkLanes.begin(); it != myLFLinkLanes.end(); ++it) {
+        DriveProcessItem& dpi = *it;
         if (dpi.myLink != nullptr) {
             if (dpi.myLink->getState() == LINKSTATE_ALLWAY_STOP) {
                 dpi.myArrivalTime += (SUMOTime)RandHelper::rand((int)2, getRNG()); // tie braker
             }
-            dpi.myLink->setApproaching(this, dpi.myArrivalTime, dpi.myArrivalSpeed, dpi.getLeaveSpeed(),
-                                       dpi.mySetRequest, dpi.myArrivalSpeedBraking, getWaitingTimeFor(dpi.myLink), dpi.myDistance, getLateralPositionOnLane());
+            // only the first registration counts on looped routes (emplace keeps it)
+            if (approaches(myLFLinkLanesPrev, myLFLinkLanesPrev.end(), dpi.myLink) && !approaches(myLFLinkLanes, it, dpi.myLink)) {
+                dpi.myLink->updateApproaching(this, dpi.myArrivalTime, dpi.myArrivalSpeed, dpi.getLeaveSpeed(),
+                                              dpi.mySetRequest, dpi.myArrivalSpeedBraking, getWaitingTimeFor(dpi.myLink), dpi.myDistance, getLateralPositionOnLane());
+            } else {
+                dpi.myLink->setApproaching(this, dpi.myArrivalTime, dpi.myArrivalSpeed, dpi.getLeaveSpeed(),
+                                           dpi.mySetRequest, dpi.myArrivalSpeedBraking, getWaitingTimeFor(dpi.myLink), dpi.myDistance, getLateralPositionOnLane());
+            }
         }
     }
     if (isRail()) {
@@ -5720,6 +5757,7 @@ MSVehicle::computeFurtherLanes(MSLane* enteredLane, double pos, bool collision) 
         MSLane* clane = enteredLane;
         int routeIndex = getRoutePosition();
         while (leftLength > 0) {
+            bool guessed = false;
             if (routeIndex > 0 && clane->getEdge().isNormal()) {
                 // get predecessor lane that corresponds to prior route
                 routeIndex--;
@@ -5733,10 +5771,12 @@ MSVehicle::computeFurtherLanes(MSLane* enteredLane, double pos, bool collision) 
                     }
                 }
             } else {
+                // only the predecessor of a normal lane is a guess
+                guessed = clane->getEdge().isNormal();
                 clane = clane->getLogicalPredecessorLane();
             }
             if (clane == nullptr || clane == myLane || clane == myLane->getBidiLane()
-                    || (clane->isInternal() && (
+                    || (guessed && clane->isInternal() && (
                             clane->getLinkCont()[0]->getDirection() == LinkDirection::TURN
                             || clane->getLinkCont()[0]->getDirection() == LinkDirection::TURN_LEFTHAND))) {
                 break;
@@ -5783,6 +5823,14 @@ MSVehicle::enterLaneAtInsertion(MSLane* enteredLane, double pos, double speed, d
     myState = State(pos, speed, posLat, pos - getVehicleType().getLength(), hasDeparted() ? myState.myPreviousSpeed : speed);
     if (myDeparture == NOT_YET_DEPARTED) {
         onDepart();
+    }
+    if (enteredLane->isInternal() && myJunctionEntryTime == SUMOTime_MAX) {
+        myJunctionEntryTime = MSNet::getInstance()->getCurrentTimeStep();
+        myJunctionEntryTimeNeverYield = myJunctionEntryTime;
+        assert(enteredLane->getIncomingLanes().size() == 1);
+        if (enteredLane->getIncomingLanes().front().viaLink->isConflictEntryLink()) {
+            myJunctionConflictEntryTime = myJunctionEntryTime;
+        }
     }
     myCachedPosition = Position::INVALID;
     assert(myState.myPos >= 0);
@@ -6989,6 +7037,10 @@ MSVehicle::getCenterOnEdge(const MSLane* lane) const {
                 assert(myLaneChangeModel->getShadowLane() != 0);
                 return (lane->getRightSideOnEdge() + myLaneChangeModel->getShadowFurtherLanesPosLat()[i] + 0.5 * lane->getWidth()
                         + (myLane->getCenterOnEdge() - myLaneChangeModel->getShadowLane()->getCenterOnEdge()));
+            } else if (shadowFurther[i]->getBidiLane() == lane) {
+                assert(myLaneChangeModel->getShadowLane() != 0);
+                return (lane->getRightSideOnEdge() - myLaneChangeModel->getShadowFurtherLanesPosLat()[i] + 0.5 * lane->getWidth()
+                        + (myLane->getCenterOnEdge() - myLaneChangeModel->getShadowLane()->getCenterOnEdge()));
             }
         }
         assert(false);
@@ -7816,6 +7868,9 @@ MSVehicle::saveState(OutputDevice& out) {
     internals.push_back(toString(isStopped()));
     internals.push_back(toString(isStopped() ? myStops.front().duration : 0));
     internals.push_back(toString(myPastStops.size()));
+    internals.push_back(toString(myJunctionEntryTime));
+    internals.push_back(toString(myJunctionConflictEntryTime));
+    internals.push_back(toString(myJunctionEntryTimeNeverYield));
     out.writeAttr(SUMO_ATTR_STATE, internals);
     out.writeAttr(SUMO_ATTR_POSITION, std::vector<double> { myState.myPos, myState.myBackPos, myState.myLastCoveredDist });
     out.writeAttr(SUMO_ATTR_SPEED, std::vector<double> { myState.mySpeed, myState.myPreviousSpeed });
@@ -7836,7 +7891,7 @@ MSVehicle::saveState(OutputDevice& out) {
         if ((stop.parametersSet & STOP_ENDED_SET) == 0) {
             out.writeAttr(SUMO_ATTR_ENDED, time2string(stop.ended));
         }
-        stop.writeParams(out);
+        XMLHelpers::writeParams(out, stop);
         out.closeTag();
     }
     // save upcoming stops
@@ -7844,7 +7899,7 @@ MSVehicle::saveState(OutputDevice& out) {
         stop.write(out);
     }
     // save parameters and device states
-    myParameter->writeParams(out);
+    XMLHelpers::writeParams(out, *myParameter);
     for (MSVehicleDevice* const dev : myDevices) {
         dev->saveState(out);
     }
@@ -7876,6 +7931,9 @@ MSVehicle::loadState(const SUMOSAXAttributes& attrs, const SUMOTime offset) {
     bis >> stopped;
     bis >> stopDuration;
     bis >> pastStops;
+    bis >> myJunctionEntryTime;
+    bis >> myJunctionConflictEntryTime;
+    bis >> myJunctionEntryTimeNeverYield;
 
     if (attrs.hasAttribute(SUMO_ATTR_ARRIVALPOS_RANDOMIZED)) {
         myArrivalPos = attrs.get<double>(SUMO_ATTR_ARRIVALPOS_RANDOMIZED, getID().c_str(), ok);

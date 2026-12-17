@@ -58,9 +58,13 @@ The infrastructure import from OSM into the SUMO simulation are affected by diff
 * by default the "Add Polygon" checkbox is checked and a road traffic simulation is generated but all types of roads and rails will be imported as well (cycle paths, footpaths, railways etc)
 * if the checkbox "left-hand Traffic" is enabled, the network will be built with left hand traffic rules. For most geographic regions where this is required, this feature will be enabled automatically but if it does not work, this option can be used as a remedy.
 * if the checkbox "Car-only Network" is enabled, then only roads that permit passenger car traffic will be included. This can be used to reduce the network size and also helps to reduce intersection complexity
-* if the checkbox "Import Public Transport" is enabled, then busStops and trainStops will be exported. Also busses, trams and trains will be generated that follow the public transport routes defined in OSM (but they will follow synthetic schedules).
+* if the checkbox "Import Public Transport" is enabled, then busStops and trainStops will be exported. Also buses, trams and trains will be generated that follow the public transport routes defined in OSM (but they will follow synthetic schedules).
 * if the Demand-checkbox "Bicycles" is active, then extra bicycle lanes will be added to roads where OSM contains this information
 * if the Demand-checkbox "Pedestrians" is active, then sidewalks and pedestrian crossings will be generated
+* if the checkbox "Satellite background" is enabled, background aerial tiles are downloaded and configured as `<decal>` elements for [sumo-gui](../sumo-gui.md)
+
+!!! caution
+    When "Satellite background" is enabled and GDAL (`gdalwarp` and `gdal_translate`) is available on your `PATH`, `osmWebWizard.py` reprojects the downloaded tiles to match the network. When `gdalwarp` or `gdal_translate` is missing, the tiles do not mach the network as precise and show small gaps and distortions. Before 1.28.0 `osmWebWizard.py` switched `netconvert` to the Web Mercator projection (`+proj=merc`) which inflates horizontal distances by approximately `1 / cos(latitude)`. This exaggerates edge lengths and route travel times away from the equator. So if you built your network with background tiles back then, it is recommended to rebuild it.
 
 # Demand Generation
 
@@ -129,7 +133,7 @@ pressing the *Play* button.
 
 The OSM Web Wizard stores the entire simulation scenario sumo config and
 intermediate files in a local directory with a name in the format of
-*yyyy-mm-dd-hh-mm-ss*. If your SUMO installation location is writeable,
+*yyyy-mm-dd-hh-mm-ss*. If your SUMO installation location is writable,
 the data will be stored inside the *tools* directory. Otherwise, a new
 directory *\~/SUMO/yyyy-mm-dd-hh-mm-ss* will be created to host the
 data. The contents of the directory look like this:

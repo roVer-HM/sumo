@@ -18,6 +18,8 @@
 //
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/dialogs/elements/GNEVariableSpeedSignDialog.h>
 #include <netedit/elements/moving/GNEMoveElementView.h>
@@ -31,6 +33,10 @@
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEVariableSpeedSign::GNEVariableSpeedSign(GNENet* net) :
     GNEAdditional(net, SUMO_TAG_VSS),
     GNEAdditionalSquared(this) {
@@ -47,6 +53,9 @@ GNEVariableSpeedSign::GNEVariableSpeedSign(const std::string& id, GNENet* net, F
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEVariableSpeedSign::~GNEVariableSpeedSign() {
@@ -92,7 +101,7 @@ GNEVariableSpeedSign::writeAdditional(OutputDevice& device) const {
             }
         }
         // write parameters (Always after children to avoid problems with additionals.xsd)
-        writeParams(device);
+        XMLHelpers::writeParams(device, *this);
         device.closeTag();
     } else {
         WRITE_WARNING("Variable Speed Sign '" + getID() + TL("' needs at least one lane"));
@@ -268,12 +277,12 @@ GNEVariableSpeedSign::isValid(SumoXMLAttr key, const std::string& value) {
         case SUMO_ATTR_LANES:
             return canParse<std::vector<GNELane*> >(myNet, value, false);
         case SUMO_ATTR_NAME:
-            return SUMOXMLDefinitions::isValidAttribute(value);
+            return StringUtils::isValidAttribute(value);
         case SUMO_ATTR_VTYPES:
             if (value.empty()) {
                 return true;
             } else {
-                return SUMOXMLDefinitions::isValidListOfTypeID(value);
+                return StringUtils::isValidListOfTypeID(value);
             }
         default:
             return myMoveElementView->isMovingAttributeValid(key, value);

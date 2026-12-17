@@ -15,7 +15,7 @@
 /// @author  Jakob Erdmann
 /// @date    Wed, 21.12.2016
 ///
-// Ouput information about planned vehicle stop
+// Output information about planned vehicle stop
 /****************************************************************************/
 #include <config.h>
 
@@ -43,7 +43,7 @@ MSStopOut* MSStopOut::myInstance = nullptr;
 void
 MSStopOut::init() {
     if (OptionsCont::getOptions().isSet("stop-output")) {
-        myInstance = new MSStopOut(OutputDevice::getDeviceByOption("stop-output"));
+        myInstance = new MSStopOut(OptionsCont::getDeviceByOption("stop-output"));
     }
 }
 

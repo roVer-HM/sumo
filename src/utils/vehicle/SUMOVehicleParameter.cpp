@@ -20,13 +20,15 @@
 // Structure representing possible vehicle parameter
 /****************************************************************************/
 #include <config.h>
+
 #include <utils/common/MsgHandler.h>
 #include <utils/common/StringTokenizer.h>
 #include <utils/common/StringUtils.h>
 #include <utils/common/ToString.h>
 #include <utils/common/RandHelper.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/options/OptionsCont.h>
+#include <utils/sysframe/XMLHelpers.h>
 
 #include "SUMOVehicleParameter.h"
 
@@ -176,7 +178,11 @@ SUMOVehicleParameter::write(OutputDevice& dev, const OptionsCont& oc, const Sumo
     }
     // color
     if (wasSet(VEHPARS_COLOR_SET)) {
-        dev.writeAttr(SUMO_ATTR_COLOR, color);
+        if (color.isRandom()) {
+            dev.writeAttr(SUMO_ATTR_COLOR, "random");
+        } else {
+            dev.writeAttr(SUMO_ATTR_COLOR, color);
+        }
     }
     // line
     if (wasSet(VEHPARS_LINE_SET)) {
@@ -343,7 +349,7 @@ SUMOVehicleParameter::Stop::write(OutputDevice& dev, const bool close, const boo
     }
     if (close) {
         // the user is closing the stop it is responsible for writing params
-        writeParams(dev);
+        XMLHelpers::writeParams(dev, *this);
         dev.closeTag();
     }
 }

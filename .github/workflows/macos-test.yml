@@ -2,8 +2,9 @@ name: macos-selfhost-test
 
 on:
   push:            # run on push events
-    paths-ignore:  # but ignore everything in the docs subfolder
+    paths-ignore:  # but ignore documentation and markdown files
       - 'docs/**'
+      - '**/*.md'
       - 'src/gui*/**'
       - 'src/netedit/**'
       - 'tests/netedit/**'
@@ -12,9 +13,15 @@ on:
     tags:
       - '*'
   pull_request:    # run on pull requests
-    paths-ignore:  # but ignore everything in the docs subfolder
+    paths-ignore:  # but ignore documentation and markdown files
       - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
+
+concurrency:
+  # a push to a branch with a pull request is cancelled by the pull request run
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || (github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != 'main' && github.ref_name) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -22,4 +29,4 @@ jobs:
 
     steps:
     - name: Cloning SUMO
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7

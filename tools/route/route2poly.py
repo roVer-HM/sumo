@@ -59,7 +59,7 @@ def parse_args(args):
     ap.add_option("--blur", type=float, default=0,
                   help="maximum random disturbance to route geometry")
     ap.add_option("--scale-width", type=float, dest="scaleWidth",
-                  help=("group similar routes and scale width by group size or route probablity," +
+                  help=("group similar routes and scale width by group size or route probability," +
                         "multiplied with the given factor (in m)"))
     ap.add_option("--filter-count", type=float, dest="filterCount",
                   help="only include routes that occur at least INT times")
@@ -222,7 +222,11 @@ def parseRoutes(options):
         else:
             for vehicle in parse(routefile, 'vehicle'):
                 # print("found veh", vehicle.id)
-                yield unique_id(vehicle.id), filterEdges(vehicle.route[0].edges.split(), keep), None
+                if vehicle.routeDistribution:
+                    for route in vehicle.routeDistribution[0].route:
+                        yield unique_id(vehicle.id), filterEdges(route.edges.split(), keep), None
+                elif vehicle.route:
+                    yield unique_id(vehicle.id), filterEdges(vehicle.route[0].edges.split(), keep), None
 
 
 def main(args):

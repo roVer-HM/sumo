@@ -129,7 +129,7 @@ jams, caused by spontaneous road closing.
 !!! caution
     When using modified permissions together with option/param **device.rerouting.mode=8**, there should be at most one rerouter definition at any one time in the simulation that contains all closings. Otherwise vehicles may loop endlessly between two closed edges (because all closings other than the current rerouter are ignored).
 
-!!! note      
+!!! note
     Closing lanes or edges by setting attribute 'allow' or 'disallow' may cause emergency braking. This can be mitigated by placing [VariableSpeedSigns](../Simulation/Variable_Speed_Signs.md) ahead of the closing and slowing down traffic briefly before the closing.
 
 ## Closing a Lane
@@ -169,15 +169,18 @@ The attributes used within such definitions are:
 Two `closingLaneReroute` definitions may be used to simulate a reversible lane in the following way:
 
 - Define two edges in reverse directions with at least 2 lanes each
-- [prohibit driving on one of the central lanes](../Netedit/editModesCommon.md#inspecting_lanes) (disallow="all")
--  and modify the edge geometry so that the central lanes occupy the same space.
+- and modify the edge geometry so that the central lanes occupy the same space.
   - by shifting geometry of [both edges sideways (-1.6 for default lane width)](../Netedit/editModesCommon.md#frame_operation)
   - or by [setting the geometry directly](../Netedit/neteditUsageExamples.md#specifying_the_complete_geometry_of_an_edge_including_endpoints)
 
-To change their direction for a specific duration, the following rerouter may be used:
+Use a rerouter interval to prohibit one direction of the central overlapping lanes and then further intervals to change the direction:
 
 ```xml
 <rerouter id="example" edges="E1 -E1">
+     <interval begin="0:0:0" end="7:00:0">
+            <closingLaneReroute id="E1_1" disallow="all"/>
+            <closingLaneReroute id="-E1_1" allow="all"/>
+      </interval>
       <interval begin="7:0:0" end="8:30:0">
             <closingLaneReroute id="E1_1" allow="all"/>
             <closingLaneReroute id="-E1_1" disallow="all"/>
@@ -187,6 +190,9 @@ To change their direction for a specific duration, the following rerouter may be
 ```
 
 Alternatively to changing lane permissions with a rerouter, the traci functions [`traci.lane.setAllowed` and `setDisallowed`](../TraCI/Change_Lane_State.md) may also be used.
+
+!!! caution
+    When using rerouters to extend the original permissions of a network (allowing more vehicles than permitted by default) requires explicit handling of [internal edges](Intersections.md#internal_links). For this reason it is easier to allow both lanes in the network and set the initial restriction with a rerouter.
 
 ## Assigning a new Destination
 
@@ -236,6 +242,48 @@ The attributes used within a destProbReroute are:
 - *keepDestination*: the vehicle continues on its current route
 - *terminateRoute*: the vehicle immediately leaves the simulation and
    counts as arrived at its current position on the rerouter edge
+
+## Assigning an intermediate waypoint
+
+A "viaProbReroute" forces the rerouter to assign an intermediate (via) edge to
+vehicles that pass one of the edges defined in the edges-attribute of
+the rerouter's declaration. A probability distribution of multiple via edges is defined as follows (only one will be chosen per vehicle):
+
+```xml
+<rerouter>
+   <interval begin="<BEGIN_TIME>" end="<END_TIME>">
+      <viaProbReroute id="<EDGE_ID1>" probability="<PROBABILITY1>"/>
+      <viaProbReroute id="<EDGE_ID2>" probability="<PROBABILITY2>"/>
+   </interval>
+
+   ... further intervals ...
+
+</rerouter>
+```
+
+The fastest route is computed automatically using the Dijkstra-algorithm
+and starting at the edge the vehicle is located at, to the chosen via edge and ending at the original destination.
+The following travel times are considered for routing (the
+first applicable value is used):
+
+- the current (smoothed) travel times in the network are used if the
+   vehicle is equipped with a [rerouting
+   device](../Demand/Automatic_Routing.md)
+- subjective edge costs for the current vehicle if set via [TraCI
+   command *change edge travel time
+   information*](../TraCI/Change_Vehicle_State.md#change_edge_travel_time_information_0x58)
+- edge weights loaded via the [sumo](../sumo.md) option **--weight-files**
+- travel times in the empty network
+
+The attributes used within a viaProbReroute are:
+
+| Attribute Name  | Value Type                        | Description                                                                                                                                         |
+| --------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **id**          | id (string)                       | The id of the via edge; the id must be the id of an edge within the network |
+| **probability** | float (should be between 0 and 1) | The probability with which a vehicle will use the given edge as intermediate waypoint; the probabilities are automatically normalized to sum to 1   |
+
+!!! note
+      It is possible to combine **closingReroute** and **viaProbReroute** within the same interval. In this case, only vehicles which cannot use their original route because it passed one of the closed edges draw a via edge from the probability distribution.
 
 ## Assigning a new Route
 
@@ -365,7 +413,7 @@ Parameter Name         | Default value | Description                            
 
 ### Reserving a parking space
 
-Whenever a [parkingArea] defines attribute `reservable="true"`, vehicles that reroute to such a parkingArea will reserve a parking space which acts to decrease the remaining capacity of that parkingArea and prevents other vehicles from taking the spot. 
+Whenever a [parkingArea] defines attribute `reservable="true"`, vehicles that reroute to such a parkingArea will reserve a parking space which acts to decrease the remaining capacity of that parkingArea and prevents other vehicles from taking the spot.
 
 ### Destination after rerouting
 
@@ -402,14 +450,14 @@ The attributes used within such definitions are:
 
 | Attribute Name | Value Type              | Description                                                                                                                                                                                                                |
 | -------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **main**       | edge ids (stringList)   | The ids of consecutive edges that a train must take at some point after the rerouter edge to be considered for being overtaken | 
+| **main**       | edge ids (stringList)   | The ids of consecutive edges that a train must take at some point after the rerouter edge to be considered for being overtaken |
 | **siding**     | edge ids (stringList)   | The ids of consecutive edges that will be used instead of the main edges for waiting to be overtaken.    |
 | minSaving      | float                   | The minimum time saving in seconds to trigger an overtaking maneuver (see below for the saving computation)  |
 | defer          | bool                    | Whether a slow train may elect to be overtaking at some downstream location (defaults to *true* if more than one `<overtakingReroute>` element is defined within the rerouter)   |
 
 Requirements for the siding:
-- one of the edges of the saiding must have a rail_signal at it's end
-- the siding must be long enough to accomodate the train being overtaken ahead of the rail signal
+- one of the edges of the siding must have a rail_signal at it's end
+- the siding must be long enough to accommodate the train being overtaken ahead of the rail signal
 
 Definitions for `<overtakingReroute>` can be created with the tool [createOvertakingReroutes.py](../Tools/Railways.md#createovertakingreroutespy).
 
@@ -436,7 +484,7 @@ The value of *accelTimeLossFast* is non-zero, only if the faster train reaches t
    <interval begin="<BEGIN_TIME>" end="<END_TIME>">
       <stationReroute id="ts_5"/>
       <stationReroute id="ts_5b"/>
-      <stationReroute id="ts_5c"/>      
+      <stationReroute id="ts_5c"/>
    </interval>
 </rerouter>
 ```
@@ -529,7 +577,7 @@ When the departure edge for a vehicle is closed, vehicles will ignore this for
 
 ## Skipping stops and optimizing reached stops
 
-When a vehicle reroutes that has one or more remainign stops on it's route, The default behavior is to find a route that reaches all stops. If some stops are unreachable, rerouting fails and the vehicle must wait at the closed edge until the closing ends.
+When a vehicle reroutes that has one or more remaining stops on it's route, The default behavior is to find a route that reaches all stops. If some stops are unreachable, rerouting fails and the vehicle must wait at the closed edge until the closing ends.
 By setting attribute `priority` in the [stop definitions](../Definition_of_Vehicles%2C_Vehicle_Types%2C_and_Routes.md#stops_and_waypoints) of the vehicle, an algorithm that optimizes reachable stops is activated:
 
 - stops with priority >= 0 are skipped if they cannot be reached anymore

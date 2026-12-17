@@ -33,6 +33,8 @@ class GNETagPropertiesDatabase;
 class GNELoadThread;
 class GNEInternalTest;
 class GNEExternalRunner;
+class FileBucket;
+class GNEGeneralHandler;
 
 // ===========================================================================
 // class definition
@@ -226,6 +228,9 @@ public:
     /// @brief called when the command/FXCall save netedit config is updated
     long onUpdSaveNeteditConfig(FXObject*, FXSelector, void*);
 
+    /// @brief called when the command/FXCall save netedit config as is updated
+    long onUpdSaveNeteditConfigAs(FXObject*, FXSelector, void*);
+
     /// @brief called when the command/FXCall save SumoConfig is executed
     long onCmdSaveSumoConfig(FXObject*, FXSelector, void*);
 
@@ -234,6 +239,9 @@ public:
 
     /// @brief called when the command/FXCall save SumoConfig is updated
     long onUpdSaveSumoConfig(FXObject*, FXSelector, void*);
+
+    /// @brief called when the command/FXCall save SumoConfig as is updated
+    long onUpdSaveSumoConfigAs(FXObject*, FXSelector, void*);
 
     /// @brief called when the command/FXCall save TLSPrograms is executed
     long onCmdSaveTLSPrograms(FXObject*, FXSelector, void*);
@@ -402,6 +410,9 @@ public:
 
     /// @brief called when the command/FXCall clear message windows is executed
     long onCmdClearMsgWindow(FXObject*, FXSelector, void*);
+
+    /// @brief called when the message window and the status line shall be shown or hidden together
+    long onCmdToggleMessageWindow(FXObject*, FXSelector, void*);
 
     /// @brief called when user toggle windows checkbox "load additionals"
     long onCmdLoadAdditionalsInSUMOGUI(FXObject*, FXSelector, void*);
@@ -587,6 +598,12 @@ public:
 
     /// @brief get pointer to viewNet
     GNEViewNet* getViewNet();
+
+    /// @brief get checkable button for menu tooltips
+    MFXCheckableButton* getShowToolTipsMenu() const;
+
+    /// @brief get checkable button for view tooltips
+    MFXCheckableButton* getShowToolTipsView() const;
 
     /// @brief get ToolbarsGrip
     GNEApplicationWindowHelper::ToolbarsGrip& getToolbarsGrip();
@@ -774,9 +791,6 @@ private:
     /// @brief sumo options container
     OptionsCont mySumoOptions;
 
-    /// @brief netconvert options container
-    OptionsCont myNetconvertOptions;
-
     /// @brief original sumo options container
     OptionsCont myOriginalSumoOptions;
 
@@ -841,6 +855,9 @@ private:
     /// @brief allow undo-redo loading (read from registry)
     bool myAllowUndoRedoLoading = true;
 
+    /// @brief flag for checking if netedit was started with a new network
+    bool myStartedWithNewNet = false;
+
     /// @brief The menu used for the MDI-windows
     FXMDIMenu* myMDIMenu = nullptr;
 
@@ -852,6 +869,9 @@ private:
 
     /// @brief warns about unsaved changes and gives the user the option to abort
     bool askSaveElements(FXObject* sender, FXSelector sel, void* ptr);
+
+    /// @brief check if loaded additional file is a meanData file and update buckets accordingly
+    bool checkMeanDataFileBucket(const std::string& file, FileBucket* bucket, const GNEGeneralHandler& generalHandler);
 
     /// @brief Invalidated copy constructor.
     GNEApplicationWindow(const GNEApplicationWindow&) = delete;

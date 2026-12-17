@@ -21,26 +21,29 @@
 /****************************************************************************/
 #include <config.h>
 
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/common/FileHelpers.h>
 #include <utils/common/StringUtils.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/sysframe/GeoConvHelper.h>
+#include <utils/sysframe/XMLHelpers.h>
 
 #include "SUMOPolygon.h"
 
 // ===========================================================================
 // member definitions
 // ===========================================================================
+
 SUMOPolygon::SUMOPolygon(const std::string& id, const std::string& type, const RGBColor& color,
-                         const PositionVector& shape, bool geo, bool fill, double lineWidth,
-                         double layer, double angle, const std::string& imgFile, const std::string& name,
-                         const Parameterised::Map& parameters) :
+                         const PositionVector& shape, const bool geo, const bool fill, const double lineWidth,
+                         const double layer, const double angle, const std::string& imgFile, const std::string& name,
+                         const double height, const Parameterised::Map& parameters) :
     Shape(id, type, color, layer, angle, imgFile, name),
     Parameterised(parameters),
     myShape(shape),
     myGEO(geo),
     myFill(fill),
-    myLineWidth(lineWidth) {
+    myLineWidth(lineWidth),
+    myHeight(height) {
 }
 
 
@@ -49,6 +52,12 @@ SUMOPolygon::~SUMOPolygon() {}
 
 const PositionVector&
 SUMOPolygon::getShape() const {
+    return myShape;
+}
+
+
+PositionVector&
+SUMOPolygon::getShapeRef() {
     return myShape;
 }
 
@@ -71,6 +80,12 @@ SUMOPolygon::getLineWidth() const {
 }
 
 
+double
+SUMOPolygon::getHeight() const {
+    return myHeight;
+}
+
+
 void
 SUMOPolygon::setFill(bool fill) {
     myFill = fill;
@@ -80,6 +95,12 @@ SUMOPolygon::setFill(bool fill) {
 void
 SUMOPolygon::setLineWidth(double lineWidth) {
     myLineWidth = lineWidth;
+}
+
+
+void
+SUMOPolygon::setHeight(double height) {
+    myHeight = height;
 }
 
 
@@ -103,8 +124,11 @@ SUMOPolygon::writeXML(OutputDevice& out, bool geo) const {
     }
     out.writeAttr(SUMO_ATTR_COLOR, getShapeColor());
     out.writeAttr(SUMO_ATTR_FILL,  getFill());
-    if (getLineWidth() != 1) {
+    if (getLineWidth() != Shape::DEFAULT_LINEWIDTH) {
         out.writeAttr(SUMO_ATTR_LINEWIDTH, getLineWidth());
+    }
+    if (getHeight() != Shape::DEFAULT_HEIGHT) {
+        out.writeAttr(SUMO_ATTR_HEIGHT, getHeight());
     }
     out.writeAttr(SUMO_ATTR_LAYER, getShapeLayer());
     if (!getShapeName().empty()) {
@@ -126,9 +150,8 @@ SUMOPolygon::writeXML(OutputDevice& out, bool geo) const {
     if (getShapeImgFile() != Shape::DEFAULT_IMG_FILE) {
         out.writeAttr(SUMO_ATTR_IMGFILE, getShapeImgFile());
     }
-    writeParams(out);
+    XMLHelpers::writeParams(out, *this);
     out.closeTag();
 }
-
 
 /****************************************************************************/

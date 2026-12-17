@@ -59,6 +59,10 @@
 // method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEJunction::GNEJunction(GNENet* net, NBNode* nbn, bool loaded) :
     GNENetworkElement(net, nbn->getID(), SUMO_TAG_JUNCTION),
     myMoveElementJunction(new GNEMoveElementJunction(this)),
@@ -70,6 +74,9 @@ GNEJunction::GNEJunction(GNENet* net, NBNode* nbn, bool loaded) :
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEJunction::~GNEJunction() {
@@ -503,10 +510,12 @@ GNEJunction::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     } else {
         // create popup
         GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
+        // supermode network
+        const bool supermodeNetwork = myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork();
         // build common options
-        buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork());
+        buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, supermodeNetwork, supermodeNetwork);
         // check if we're in supermode network
-        if (myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork()) {
+        if (supermodeNetwork) {
             const int numSelectedJunctions = myNet->getAttributeCarriers()->getNumberOfSelectedJunctions();
             const int numEndpoints = (int)myNBNode->getEndPoints().size();
             // check if we're handling a selection
@@ -1610,7 +1619,7 @@ bool
 GNEJunction::isValid(SumoXMLAttr key, const std::string& value) {
     switch (key) {
         case SUMO_ATTR_ID:
-            return SUMOXMLDefinitions::isValidNetID(value) && (myNet->getAttributeCarriers()->retrieveJunction(value, false) == nullptr);
+            return StringUtils::isValidNetID(value) && (myNet->getAttributeCarriers()->retrieveJunction(value, false) == nullptr);
         case SUMO_ATTR_TYPE:
             return SUMOXMLDefinitions::NodeTypes.hasString(value);
         case SUMO_ATTR_POSITION:
@@ -1633,7 +1642,11 @@ GNEJunction::isValid(SumoXMLAttr key, const std::string& value) {
         case SUMO_ATTR_TLLAYOUT:
             return myNBNode->isTLControlled() && SUMOXMLDefinitions::TrafficLightLayouts.hasString(value);
         case SUMO_ATTR_TLID:
-            return myNBNode->isTLControlled() && (value != "");
+            if (StringUtils::isValidNetID(value)) {
+                return myNBNode->isTLControlled();
+            } else {
+                return false;
+            }
         case SUMO_ATTR_KEEP_CLEAR:
             return canParse<bool>(value);
         case SUMO_ATTR_RIGHT_OF_WAY:
@@ -1762,7 +1775,7 @@ GNEJunction::drawJunctionAsBubble(const GUIVisualizationSettings& s, const GUIVi
     // move matrix junction center
     glTranslated(myNBNode->getPosition().x(), myNBNode->getPosition().y(), 1.5);
     // draw filled circle
-    GLHelper::drawFilledCircleDetailled(d, bubbleRadius);
+    GLHelper::drawFilledCircleDetailed(d, bubbleRadius);
     // pop matrix
     GLHelper::popMatrix();
 }
@@ -1818,7 +1831,7 @@ GNEJunction::drawJunctionAsShape(const GUIVisualizationSettings& s, const GUIVis
             // draw geometry points
             GUIGeometry::drawGeometryPoints(d, junctionOpenShape, darkerColor,
                                             s.neteditSizeSettings.junctionGeometryPointRadius, exaggeration,
-                                            myNet->getViewNet()->getNetworkViewOptions().editingElevation());
+                                            true, myNet->getViewNet()->getNetworkViewOptions().editingElevation());
         }
     }
 }
@@ -1834,7 +1847,7 @@ GNEJunction::drawJunctionCenter(const GUIVisualizationSettings& s, const GUIVisu
         // move matrix junction center
         glTranslated(myNBNode->getPosition().x(), myNBNode->getPosition().y(), 1.7);
         // draw filled circle
-        GLHelper::drawFilledCircleDetailled(d, s.neteditSizeSettings.edgeGeometryPointRadius);
+        GLHelper::drawFilledCircleDetailed(d, s.neteditSizeSettings.edgeGeometryPointRadius);
         // pop matrix
         GLHelper::popMatrix();
     }

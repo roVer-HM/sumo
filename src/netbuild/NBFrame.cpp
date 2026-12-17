@@ -28,8 +28,8 @@
 #include <utils/common/UtilExceptions.h>
 #include <utils/common/StringTokenizer.h>
 #include <utils/common/ToString.h>
-#include <utils/geom/GeoConvHelper.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/sysframe/GeoConvHelper.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/xml/SUMOXMLDefinitions.h>
 
 #include "NBFrame.h"
@@ -664,6 +664,19 @@ NBFrame::fillOptions(OptionsCont& oc, bool forNetgen) {
     oc.doRegister("tls.rebuild", new Option_Bool(false));
     oc.addDescription("tls.rebuild", "TLS Building", TL("rebuild all traffic light plans in the network"));
 
+    oc.doRegister("tls.actuated.jam-threshold", new Option_Float(-1.));
+    oc.addDescription("tls.actuated.jam-threshold", "Processing", TL("Sets default jam-threshold parameter for all actuation detectors"));
+    oc.doRegister("tls.actuated.show-detectors", new Option_Bool(false));
+    oc.addDescription("tls.actuated.show-detectors", "Processing", TL("Sets default show-detectors parameter for all actuation detectors"));
+    oc.doRegister("tls.actuated.passing-time", new Option_Float(-1.));
+    oc.addDescription("tls.actuated.passing-time", "Processing", TL("Sets default passing-time parameter for all actuation detectors"));
+    oc.doRegister("tls.actuated.detector-gap", new Option_Float(0.));
+    oc.addDescription("tls.actuated.detector-gap", "Processing", TL("Sets default detector-gap parameter for all actuation detectors"));
+    oc.doRegister("tls.actuated.detector-length", new Option_Float(-1.));
+    oc.addDescription("tls.actuated.detector-length", "Processing", TL("Sets default detector-length parameter for all actuation detectors"));
+    oc.doRegister("tls.actuated.inactive-threshold", new Option_Float(-1.));
+    oc.addDescription("tls.actuated.inactive-threshold", "Processing", TL("Sets default inactive-threshold parameter for all actuation detectors"));
+
     // edge pruning
     oc.doRegister("keep-edges.min-speed", new Option_Float(-1));
     oc.addSynonyme("keep-edges.min-speed", "edges-min-speed", true);
@@ -706,6 +719,9 @@ NBFrame::fillOptions(OptionsCont& oc, bool forNetgen) {
 
         oc.doRegister("keep-edges.components", new Option_Integer(0));
         oc.addDescription("keep-edges.components", "Edge Removal", TL("Only keep the INT largest weakly connected components"));
+
+        oc.doRegister("keep-edges.components.keep-ptstops", new Option_Bool(true));
+        oc.addDescription("keep-edges.components.keep-ptstops", "Edge Removal", TL("Keep rail/waterway components that contain public transport stops"));
 
         oc.doRegister("remove-edges.by-type", new Option_StringVector());
         oc.addDescription("remove-edges.by-type", "Edge Removal", TL("Remove edges where type is in STR[]"));
@@ -854,7 +870,9 @@ NBFrame::checkOptions(OptionsCont& oc) {
     if (oc.isDefault("railway.topology.all-bidi") && !oc.isDefault("railway.topology.all-bidi.input-file")) {
         oc.setDefault("railway.topology.all-bidi", "true");
     }
-    if (oc.isDefault("railway.topology.repair.stop-turn") && !oc.isDefault("railway.topology.repair")) {
+    if (oc.isDefault("railway.topology.repair.stop-turn") && !oc.isDefault("railway.topology.repair")
+            // restore legacy behavior after making the option effective during general import
+            && oc.exists("sumo-net-file") && oc.isSet("sumo-net-file")) {
         oc.setDefault("railway.topology.repair.stop-turn", "true");
     }
     if (!oc.isDefault("railway.signal.permit-unsignalized")) {

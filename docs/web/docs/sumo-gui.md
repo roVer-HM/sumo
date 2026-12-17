@@ -73,6 +73,10 @@ button and moving the mouse up and down. For fine grained zooming (half
 zoom speed) press the "Control" key while using the mouse wheel, for
 double speed use "Shift".
 
+## Release news
+
+In builds with libcurl, sumo-gui checks for release news in the background at startup. A successful background check postpones the next automatic check for 30 days. When new items arrive, a button in the status bar opens the news dialog. Open **Help > News** to view the feed on demand. To disable automatic checks, clear **Check for news automatically** in the dialog and select **OK**.
+
 # Interaction with the View
 
 ## Basic Navigation
@@ -121,25 +125,98 @@ methods:
 
 ## Keyboard Shortcuts
 
-Various menu items are accessible via keyboard shortcuts. These are
-documented directly in the menu. (i.e. <kbd>Ctrl</kbd> + <kbd>l</kbd>, <kbd>Ctrl</kbd> + <kbd>e</kbd> opens the edge
-locator, <kbd>Ctrl</kbd> + <kbd>d</kbd> performs a single simulation step). Additional shortcuts
-are listed below:
+Most shortcuts are also shown next to the corresponding entries in the menus. Shortcuts without modifier keys are
+disabled in gaming mode.
 
-- <kbd>Ctrl</kbd> + <kbd>LeftClick</kbd>: toggle selection status of object under cursor
-- <kbd>Arrow keys</kbd>: move the view
-- <kbd>Ctrl</kbd> + <kbd>Arrow keys</kbd>: move the view less
-- <kbd>Alt</kbd> + <kbd>Arrow keys</kbd>: move the view a lot
-- <kbd>Page Up</kbd> / <kbd>Page Down</kbd>: change simulation delay
-- \+/-, Keypad +/-: zoom in/out
-- Home/Keypad Home: recenter view
-- <kbd>F9</kbd>: open view settings dialog
-- <kbd>Shift</kbd> + <kbd>LeftClick</kbd>:
-  - vehicle: start tracking
-  - rerouter: change routeProbReroute probabilities
-- Double-LeftClick: stop tracking
-- <kbd>Ctrl</kbd> + <kbd>J</kbd>: toggle 'show junction shapes'
-- <kbd>Ctrl</kbd> + <kbd>K</kbd>: toggle 'show secondary edge shape' (loaded with option **--alternative-net-file**)
+### File shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>Ctrl</kbd> + <kbd>O</kbd> | <span style="color:orange">Open simulation (*.sumocfg) |
+| <kbd>Ctrl</kbd> + <kbd>N</kbd> | <span style="color:orange">Open network |
+| <kbd>Ctrl</kbd> + <kbd>P</kbd> | <span style="color:orange">Open shapes |
+| <kbd>Ctrl</kbd> + <kbd>U</kbd> | <span style="color:orange">Open edgeData |
+| <kbd>Ctrl</kbd> + <kbd>R</kbd> | <span style="color:orange">Reload simulation |
+| <kbd>Ctrl</kbd> + <kbd>0</kbd> | <span style="color:orange">Quick-reload (reload simulation, but not the network) |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | <span style="color:orange">Save configuration |
+| <kbd>Ctrl</kbd> + <kbd>W</kbd> | <span style="color:orange">Close simulation |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | <span style="color:orange">Open a new sumo-gui window |
+| <kbd>Ctrl</kbd> + <kbd>T</kbd> | <span style="color:orange">Open simulation in netedit |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> | <span style="color:orange">Open network in netedit |
+| <kbd>Ctrl</kbd> + <kbd>Q</kbd> or <kbd>Alt</kbd> + <kbd>F4</kbd> | <span style="color:orange">Quit sumo-gui |
+
+### Simulation control shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>A</kbd> or <kbd>Ctrl</kbd> + <kbd>A</kbd> | <span style="color:orange">Run / resume simulation |
+| <kbd>S</kbd> or <kbd>Ctrl</kbd> + <kbd>S</kbd> | <span style="color:orange">Stop simulation |
+| <kbd>Space</kbd> | <span style="color:orange">Toggle run / stop simulation |
+| <kbd>D</kbd> or <kbd>Ctrl</kbd> + <kbd>D</kbd> | <span style="color:orange">Perform a single simulation step |
+| <kbd>PgUp</kbd> | <span style="color:orange">Increase simulation delay |
+| <kbd>PgDn</kbd> | <span style="color:orange">Decrease simulation delay |
+| <kbd>B</kbd> | <span style="color:orange">Set breakpoint at the current simulation step |
+| <kbd>Alt</kbd> + <kbd>B</kbd> | <span style="color:orange">Set breakpoint at the current simulation step + offset (configured in application settings) |
+| <kbd>Ctrl</kbd> + <kbd>B</kbd> | <span style="color:orange">Edit breakpoints |
+
+### Edit and settings shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>Ctrl</kbd> + <kbd>E</kbd> | <span style="color:orange">Edit selected objects |
+| <kbd>F9</kbd> | <span style="color:orange">Edit visualization settings |
+| <kbd>Ctrl</kbd> + <kbd>I</kbd> | <span style="color:orange">Edit viewport |
+| <kbd>Ctrl</kbd> + <kbd>H</kbd> | <span style="color:orange">Application settings |
+| <kbd>Ctrl</kbd> + <kbd>G</kbd> | <span style="color:orange">Toggle gaming mode |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> or <kbd>F11</kbd> | <span style="color:orange">Toggle full screen mode |
+| <kbd>Ctrl</kbd> + <kbd>J</kbd> | <span style="color:orange">Toggle 'show junction shapes' |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | <span style="color:orange">Toggle 'show secondary edge shape' (loaded with option **--alternative-net-file**) |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd> | <span style="color:orange">Toggle message window and status line |
+
+### Locate shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>Shift</kbd> + <kbd>J</kbd> | <span style="color:orange">Locate junctions |
+| <kbd>Shift</kbd> + <kbd>E</kbd> | <span style="color:orange">Locate edges |
+| <kbd>Shift</kbd> + <kbd>V</kbd> | <span style="color:orange">Locate vehicles |
+| <kbd>Shift</kbd> + <kbd>P</kbd> | <span style="color:orange">Locate persons |
+| <kbd>Shift</kbd> + <kbd>C</kbd> | <span style="color:orange">Locate containers |
+| <kbd>Shift</kbd> + <kbd>T</kbd> | <span style="color:orange">Locate traffic lights |
+| <kbd>Shift</kbd> + <kbd>A</kbd> | <span style="color:orange">Locate additionals |
+| <kbd>Shift</kbd> + <kbd>O</kbd> | <span style="color:orange">Locate POIs |
+| <kbd>Shift</kbd> + <kbd>L</kbd> | <span style="color:orange">Locate polygons |
+
+### View shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>Arrow keys</kbd> | <span style="color:orange">Move the view |
+| <kbd>Ctrl</kbd> + <kbd>Arrow keys</kbd> | <span style="color:orange">Move the view less |
+| <kbd>Alt</kbd> + <kbd>Arrow keys</kbd> | <span style="color:orange">Move the view a lot |
+| <kbd>+</kbd> / <kbd>-</kbd> (also keypad) | <span style="color:orange">Zoom in / out (hold <kbd>Shift</kbd> to zoom faster, <kbd>Ctrl</kbd> to zoom slower) |
+| <kbd>Home</kbd> (also keypad) | <span style="color:orange">Recenter view |
+| <kbd>Ctrl</kbd> + <kbd>PgUp</kbd> / <kbd>PgDn</kbd> | <span style="color:orange">Double / halve grid size |
+
+### Help shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>F1</kbd> | <span style="color:orange">Online documentation |
+| <kbd>Shift</kbd> + <kbd>F11</kbd> | <span style="color:orange">Hall of fame |
+| <kbd>F12</kbd> | <span style="color:orange">About dialog |
+
+### Mouse shortcuts
+
+| Shortcut | |
+|:---:|:---:|
+| <kbd>LeftClick</kbd> + drag | <span style="color:orange">Move the view |
+| <kbd>RightClick</kbd> + drag | <span style="color:orange">Zoom the view (move the mouse up/down) |
+| <kbd>MouseWheel</kbd> | <span style="color:orange">Zoom the view (hold <kbd>Shift</kbd> to zoom faster, <kbd>Ctrl</kbd> to zoom slower) |
+| <kbd>RightClick</kbd> | <span style="color:orange">Open the context menu of the object under the cursor |
+| <kbd>Ctrl</kbd> + <kbd>LeftClick</kbd> | <span style="color:orange">Toggle selection status of object under cursor |
+| <kbd>Shift</kbd> + <kbd>LeftClick</kbd> | <span style="color:orange">Vehicle / person: start tracking; rerouter: change routeProbReroute probabilities |
+| Double <kbd>LeftClick</kbd> | <span style="color:orange">Stop tracking / leave full screen mode |
 
 ## Object Properties / Right-Click-Functions
 
@@ -236,7 +313,7 @@ as a group in [netedit](Netedit/index.md).
 ### Loading a selection automatically
 
 By setting option **--selection-file FILE** a selection file as described above can be given to **sumo-gui** at startup.
-Any objects that are loaded at the start of the simulation will be selected immediately. 
+Any objects that are loaded at the start of the simulation will be selected immediately.
 Any persons, vehicles or containers that were not loaded will be selected once they are loaded at a later simulation time.
 
 ## Locating Objects
@@ -473,7 +550,7 @@ This will color each edge according to the travel time from the point of origin.
 The following coloring options are useful in this regard:
 
 - Recalibrate Rainbow: Configure colors to the data range of encountered travel times
-- 'hide below threshold' (0): color unreachable edges grey as their value is set to -1. (must be activated before using 'Recalibrate Rainbow')
+- 'hide below threshold' (0): color unreachable edges gray as their value is set to -1. (must be activated before using 'Recalibrate Rainbow')
 - 'show edge color value': show the actual travel times for each edge
 - disable 'constant text size' for 'show edge color value': avoid cluttering the display when zoomed out
 
@@ -487,7 +564,7 @@ The following coloring options are useful in this regard:
 - If specific models are used, e.g. sublane and IDM, the respective information can be seen by right-clicking
   a road user (vehicle, pedestrian,train...) and further choosing "Show Parameter".
 
-# Changing the appearance/visualisation of the simulation
+# Changing the appearance/visualization of the simulation
 
 The View Settings menu allows to change and customize the simulations'
 appearance and visualization. To open the visualization settings use
@@ -531,7 +608,7 @@ value/range
   - Show color value: show the numerical value that is used for
     coloring (text configuration options as for the id)
 
-## Vehicle Visualisation Settings
+## Vehicle Visualization Settings
 
 ### Vehicle shape schemes
 
@@ -617,13 +694,13 @@ The following textual annotations are supported:
 
 Each text can be configured with regard to its size color and background color. By activating the option *Only for selected*, The textual annotation is limited to vehicles with the [*selected*](#selecting_objects) status.
 
-## Edge/Lane Visualisation Settings
+## Edge/Lane Visualization Settings
 
 **Table 2.1 Lane coloring schemes**
 
 | Name                                     | Measure | Description                                                                                   |
 | ---------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
-| uniform                                  | \-      | All road edges are drawn using the same color. Bicycle lanes are drawn in brown, sidewalks in grey and prohibited lanes (allowing no vehicle classes) are transparent. |
+| uniform                                  | \-      | All road edges are drawn using the same color. Bicycle lanes are drawn in brown, sidewalks in gray and prohibited lanes (allowing no vehicle classes) are transparent. |
 | by selection (lane-/streetwise)          | \-      | selected lanes are drawn different than those that are not                                                                                                             |
 | by permission code                       | \-      | all lanes are colored according to the permitted vehicle classes. The code for each lane can be retrieved from the lane parameter dialog (permission code).            |
 | by allowed speed (lanewise)              | m/s     | The maximum velocity allowed on this lane                                                                                                                              |
@@ -708,26 +785,25 @@ option in the *File*-menu.
 Shapes and POIs can be [located based on their unique
 ID](#locating_objects) and their appearance can be
 [customized as
-well](#changing_the_appearancevisualisation_of_the_simulation).
+well](#changing_the_appearancevisualization_of_the_simulation).
 
 ## Showing Background Images
 
 In addition to changing the appearance of simulated structures, one may
 also load additional background images ("decals") into
 **sumo-gui**. For this, open the visualization
-settings using ![icon_colorwheel.png](images/icon_colorwheel.png "Colorwheel") and - if you are not yet here - choose the
+settings using ![icon_colorwheel.png](images/icon_colorwheel.png "Colorwheel") (or <kbd>F9</kbd>) and - if you are not yet here - choose the
 "Background" panel (see Figure below). You will see a table with the following
-columns: **file**, **centerX**, **centerY**, **width**,
+columns: **filename**, **centerX**, **centerY**, **width**,
 **height**, **rotation**, **layer** and **relative**.
 
 ![](images/Decals_gui.png "The decals GUI")
 
 **The decals GUI.**
 
-Now, if you click into the first row of the "picture file" column, you
-should be able to enter the complete path of an image file. Confirming
-the path by pressing RETURN should force **sumo-gui**
-to load and display the file below the road network, as shown in the figure:
+Clicking the green plus button (![icon_add.png](images/icon_add.png "Add")) adds a new row. In each row, you can select an image file using a file selection dialog or enter its path in the filename input field.
+
+**sumo-gui** loads and displays the image files in a layer below the road network, as shown in the figure:
 
 ![](images/Background_example.png "Background example")
 
@@ -744,9 +820,9 @@ When setting the column **relative** to *1*, position and size values
 will be taken as screen-relative pixel values instead of
 network-relative meter values.
 
-After aligning your decals, you can save them using the "Save Decals"
+After aligning your decals, you can save them using the "Save XML Decals"
 button located in the dialog. Accordingly, previously saved decals can
-be loaded by pressing the "Load Decals" button.
+be loaded by pressing the "Load XML Decals" button.
 
 When defining decals in XML a single line which looks like this:
 
@@ -777,8 +853,8 @@ The following attributes are supported
     When loading an image file with an embedded geo-reference (i.e. [GeoTIFF](https://en.wikipedia.org/wiki/GeoTIFF)) and the simulation network also has a geo-reference, then the image will be positioned automatically.
 
 !!! caution
-    When loading an image with an assocciated [world file](https://en.wikipedia.org/wiki/World_file), that file must be encoded in WGS84 (lon,lat).
-    
+    When loading an image with an associated [world file](https://en.wikipedia.org/wiki/World_file), that file must be encoded in WGS84 (lon,lat).
+
 !!! note
     Background images for a network can be downloaded with the [tileGet tool](Tools/Misc.md#tilegetpy) or by using the [osmWebWizard](Tools/Import/OSM.md#osmwebwizardpy).
 
@@ -788,7 +864,7 @@ All image files in the visualization support transparency. For vehicles,
 pois and polygons, this transparency can be set dynamically by changing
 the color via [TraCI](TraCI/index.md) and setting the alpha-channel.
 
-All objects that have their color set (via input files or visualisation
+All objects that have their color set (via input files or visualization
 settings) support (Red,Green,Blue,Alpha) color values.
 
 ## 3D-specific Settings
@@ -829,11 +905,11 @@ or by using the command-line `sumo-gui -c example.sumocfg`.
 
 You may use a XML schema definition file for setting up a sumo-gui
 configuration:
-[sumoConfiguration.xsd](https://sumo.dlr.de/xsd/sumoConfiguration.xsd).****
+[sumoConfiguration.xsd](https://sumo.dlr.de/xsd/sumoConfiguration.xsd).
 
 # GUI-settings Files
 
-All the settings configured in the *View Settings* dialog can be saved to a file and re-used for a new simulation. We refer to such files as gui-settings files. Such a file can also include information about breakpoints, tls trackers, screenshots, simulation delay and background images.
+All the settings configured in the *View Settings* dialog can be saved to a file and reused for a new simulation. We refer to such files as gui-settings files. Such a file can also include information about breakpoints, tls trackers, screenshots, simulation delay and background images.
 The easiest way to obtain a gui-settings file is via the *View Settings*-Dialog
 ![icon_colorwheel.png](images/icon_colorwheel.png
 "Open viewsettings editor"). Simply modify the settings and
@@ -871,7 +947,7 @@ It possible to reference a predefined scheme by its name alone:
 </viewsettings>
 ```
 
-The name may either be one of the "native" schemas ("standard", "real world", ...) or any schema [stored in the registry](#changing_the_appearancevisualisation_of_the_simulation) by the user.
+The name may either be one of the "native" schemas ("standard", "real world", ...) or any schema [stored in the registry](#changing_the_appearancevisualization_of_the_simulation) by the user.
 
 ## Breakpoints
 
@@ -979,7 +1055,7 @@ Only some of the regular network components have been ported to the 3D view (yet
 - traffic lights
 
 Automatically generated traffic lights come in different variants and can be shown/hidden independently of each other
-through the 3D part of the [GUI settings](#changing_the_appearancevisualisation_of_the_simulation):
+through the 3D part of the [GUI settings](#changing_the_appearancevisualization_of_the_simulation):
 
 - bubbles above the stop line which change their color according to the connection they belong to
 - detailed model with pole(s) and signals (either a cantilever beam or a signal bridge for large roads; single pedestrian signals are placed across the street)
@@ -1062,15 +1138,29 @@ By using the option **--edgedata-output FILE** or **--lanedata-output FILE** you
 
 To make use of the loaded data, street coloring must be set to **color by
 edgeData** in the visualization settings dialog.
+
 The button *Recalibrate Rainbow* can be used to generate a
 coloring scheme that spans the loaded data range for the selected attribute.
+Using the checkboxes min, max, center and 'fix range' it is also possible make the colors span a custom range.
+When defining a color scheme, a dedicated color for missing data ('No Data') can always be configured.
 
-!!! note
-    In the gui-settings dialog, the function 'Recalibrate Rainbow' can be used to adapt the coloring to the data range of the current attribute.
-!!! note
+
+!!! caution
     edgeData is time based so it will only be shown when the simulation time has advance to the begin time of the respective data interval. Make sure to advance the simulation to time 0 (step once) or to whatever begin time was used for edgeData generation before using *Recalibrate Rainbow*. To see further data frames, advance the simulation by using delay or breakpoints.
 
-When defining a color scheme, a dedicated color for missing data ('No Data') can always be configured.
+!!! note
+    In order to efficiently step through a range of data intervals, it is helpful to set a custom simulaton **--step-length**. (i.e. 3600 for hourly data). In this way, pressing the simulation step button once, will advance to the next interval.
+
+## Coloring by lane data
+
+The color scheme "by param (numerical, lanewise)" permits coloring individual lanes by their custom [parameters](Simulation/GenericParameters.md) as long as the values can be interpreted as numbers.
+While it is possible to define such params with [netedit](Netedit/index.md) or to load them into the network from [plain-xml](Networks/PlainXML.md) it is often desirable to show values that are independent of the *.net.xml* file.
+
+This can be accomplished by using [Traci](TraCI/index.md):
+
+1. `traci.lane.setParameter(lane, "customAttribute", str(value))`
+2. in sumo-gui set street coloring to "by param (numerical, lanewise)" and select "customAttribute" in the little dropdown menu that says "LANE_KEY"
+3. press the "Recalibrate Rainbow" button to set up a color scheme for the value range
 
 ## Scaling by Data
 
@@ -1120,7 +1210,7 @@ The [background images (decals)](#showing_background_images) support attribute `
   Walkingarea Path*.
 - To highlight an arbitrary set of edges in the simulation create a
   [selection file](#selecting_objects) and [color edges *by
-  selection*](#edgelane_visualisation_settings)
+  selection*](#edgelane_visualization_settings)
 - To Visualize all routes in a route file use the tool
   [Tools/Routes\#route2poly.py](Tools/Routes.md#route2polypy)
   or

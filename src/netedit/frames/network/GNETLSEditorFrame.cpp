@@ -1061,7 +1061,7 @@ GNETLSEditorFrame::TLSJunction::onCmdRenameTLS(FXObject*, FXSelector, void*) {
         myTLSEditorParent->myTLSAttributes->showTLSAttributes();
         myTLSEditorParent->myTLSPhases->showTLSPhases();
         myTLSEditorParent->myTLSFile->showTLSFile();
-    } else if (!SUMOXMLDefinitions::isValidNetID(newTLID) || myCurrentJunction->getNet()->getTLLogicCont().exist(newTLID)) {
+    } else if (!StringUtils::isValidNetID(newTLID) || myCurrentJunction->getNet()->getTLLogicCont().exist(newTLID)) {
         // set invalid color
         myTLSIDTextField->setTextColor(GUIDesignTextColorRed);
         // hide moduls
@@ -3002,7 +3002,7 @@ GNETLSEditorFrame::TLSFile::onCmdSaveTLSProgram(FXObject*, FXSelector, void*) {
         OutputDevice& device = OutputDevice::getDevice(file.text());
         // save program
         device.writeXMLHeader("additional", "additional_file.xsd");
-        NWWriter_SUMO::writeTrafficLight(device, myTLSEditorParent->myEditedDef->getLogic());
+        NWWriter_SUMO::writeTrafficLight(device, myTLSEditorParent->myEditedDef->getLogic(), myTLSEditorParent->myEditedDef);
         device.close();
     }
     myTLSEditorParent->updateModules();

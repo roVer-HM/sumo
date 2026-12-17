@@ -39,6 +39,10 @@
 // method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEConnection::GNEConnection(GNELane* from, GNELane* to) :
     GNENetworkElement(from->getNet(), "from" + from->getID() + "to" + to->getID(), SUMO_TAG_CONNECTION),
     myMoveElementConnection(new GNEMoveElementConnection(this)),
@@ -49,6 +53,9 @@ GNEConnection::GNEConnection(GNELane* from, GNELane* to) :
     setParents<GNELane*>({from, to});
     setParents<GNEEdge*>({from->getParentEdge(), to->getParentEdge()});
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEConnection::~GNEConnection() {
@@ -352,8 +359,10 @@ GNEConnection::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     } else {
         // create popup
         GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
+        // check if allow delete connections
+        const bool allowDelete = myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork() && (myNet->getViewNet()->getEditModes().networkEditMode != NetworkEditMode::NETWORK_CONNECT);
         // build common options
-        buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected);
+        buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, allowDelete, true);
         // check if we're in supermode network
         if (myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork()) {
             // create menu commands
@@ -403,7 +412,7 @@ GNEConnection::drawGL(const GUIVisualizationSettings& s) const {
             shapeSuperposed.move2side(0.5);
         }
         GUIGeometry superposedGeometry(shapeSuperposed);
-        // draw geometry only if we'rent in drawForObjectUnderCursor mode
+        // draw geometry only if we are not in drawForObjectUnderCursor mode
         if (!s.drawForViewObjectsHandler) {
             // draw connection
             drawConnection(s, d, superposedGeometry, connectionExaggeration);
@@ -682,11 +691,13 @@ GNEConnection::checkDrawConnection() const {
     // declare a flag to check if shape has to be draw (by deafult false)
     bool drawConnection = false;
     // only draw connections if shape isn't deprecated
-    if (myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand() && myNet->getViewNet()->getNetworkViewOptions().showConnections()) {
+    if (myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand() && myNet->getViewNet()->getNetworkViewOptions().showConnections(this)) {
         drawConnection = !myShapeDeprecated;
     } else if (myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork()) {
-        if (myNet->getViewNet()->getNetworkViewOptions().showConnections() || isAttributeCarrierSelected()) {
+        if (myNet->getViewNet()->getNetworkViewOptions().showConnections(this) || isAttributeCarrierSelected()) {
             drawConnection = !myShapeDeprecated;
+        } else if (myNet->getViewNet()->getInspectedElements().isACInspected(this)) {
+            drawConnection = true;
         } else {
             drawConnection = false;
         }
@@ -761,7 +772,7 @@ GNEConnection::drawConnection(const GUIVisualizationSettings& s, const GUIVisual
             // draw geometry points
             GUIGeometry::drawGeometryPoints(d, superposedGeometry.getShape(), connectionColor.changedBrightness(-32),
                                             s.neteditSizeSettings.connectionGeometryPointRadius, exaggeration,
-                                            myNet->getViewNet()->getNetworkViewOptions().editingElevation());
+                                            true, myNet->getViewNet()->getNetworkViewOptions().editingElevation());
         }
     } else {
         GLHelper::drawLine(superposedGeometry.getShape());

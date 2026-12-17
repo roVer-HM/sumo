@@ -49,7 +49,6 @@
 // ===========================================================================
 // static members
 // ===========================================================================
-SumoRNG MSRouteHandler::myParsingRNG("routehandler");
 
 
 // ===========================================================================
@@ -226,6 +225,10 @@ MSRouteHandler::parseFromViaTo(SumoXMLTag tag, const SUMOSAXAttributes& attrs) {
 
 void
 MSRouteHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
+    if (myDiscardedTransportableDepth != 0) {
+        myElementStack.push_back(element);
+        return;
+    }
     try {
         if (myActiveTransportablePlan != nullptr && myActiveTransportablePlan->empty() && myVehicleParameter->departProcedure == DepartDefinition::TRIGGERED
                 && element != SUMO_TAG_RIDE && element != SUMO_TAG_TRANSPORT && element != SUMO_TAG_PARAM) {
@@ -259,6 +262,22 @@ MSRouteHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
         deleteActivePlanAndVehicleParameter();
         throw;
     }
+}
+
+
+void
+MSRouteHandler::myEndElement(int element) {
+    if (myDiscardedTransportableDepth == 0) {
+        SUMORouteHandler::myEndElement(element);
+        return;
+    }
+    if (myElementStack.size() == myDiscardedTransportableDepth) {
+        deleteActivePlanAndVehicleParameter();
+        myParamStack.pop_back();
+        myActiveRoute.clear();
+        myDiscardedTransportableDepth = 0;
+    }
+    myElementStack.pop_back();
 }
 
 
@@ -312,6 +331,7 @@ void
 MSRouteHandler::closeVehicleTypeDistribution() {
     if (myCurrentVTypeDistribution != nullptr) {
         if (MSGlobals::gStateLoaded && MSNet::getInstance()->getVehicleControl().hasVTypeDistribution(myCurrentVTypeDistributionID)) {
+            myCurrentVTypeDistribution = nullptr;
             delete myCurrentVTypeDistribution;
             return;
         }
@@ -619,6 +639,9 @@ MSRouteHandler::closeVehicle() {
         // let's check whether this vehicle had to depart before the simulation starts
         if (!(myAddVehiclesDirectly || checkLastDepart()) || (myVehicleParameter->depart <= MSNet::getInstance()->getStateLoaderTime() && !myAmLoadingState)) {
             mySkippedVehicles.insert(myVehicleParameter->id);
+            if (route != nullptr && route->getID() == embeddedRouteID) {
+                route->checkRemoval();
+            }
             return;
         }
     }
@@ -683,6 +706,16 @@ MSRouteHandler::closeVehicle() {
         }
     }
 
+    if (route->getEdges().size() == 1
+            && myVehicleParameter->departPosProcedure == DepartPosDefinition::GIVEN
+            && myVehicleParameter->arrivalPosProcedure == ArrivalPosDefinition::GIVEN
+            && myVehicleParameter->arrivalPos > 0
+            && myVehicleParameter->arrivalPos <= myVehicleParameter->departPos) {
+        WRITE_WARNINGF(TL("Vehicle '%' ignores unreachable arrivalPos %."),
+                       myVehicleParameter->id, toString(myVehicleParameter->arrivalPos),
+                       toString(myVehicleParameter->departPos));
+    }
+
     // try to build the vehicle
     SUMOVehicle* vehicle = nullptr;
     if (vehControl.getVehicle(myVehicleParameter->id) == nullptr) {
@@ -714,7 +747,7 @@ MSRouteHandler::closeVehicle() {
                     for (int i = 0; i < (int)rDist->getVals().size() - 1; i++) {
                         SUMOTime replacedAt = rDist->getVals()[i]->getReplacedTime();
                         auto* cmd = new Command_RouteReplacement(vehicle->getID(), rDist->getVals()[i + 1]);
-                        if (i == 0 && replacedAt >= 0 && replacedAt == myVehicleParameter->depart) {
+                        if (replacedAt >= 0 && replacedAt == myVehicleParameter->depart) {
                             // routing in the insertion step happens *after* insertion
                             MSNet::getInstance()->getEndOfTimestepEvents()->addEvent(cmd, replacedAt);
                         } else {
@@ -744,6 +777,8 @@ MSRouteHandler::closeVehicle() {
             }
             myVehicleParameter = nullptr;
         } else {
+            // persons and containers that depart triggered by this vehicle are discarded as well (#18596)
+            myScaledVehicles.insert(myVehicleParameter->id);
             vehControl.deleteVehicle(vehicle, true);
             myVehicleParameter = nullptr;
             vehicle = nullptr;
@@ -984,18 +1019,35 @@ MSRouteHandler::addFlowTransportable(SUMOTime depart, MSVehicleType* type, const
 
 void
 MSRouteHandler::closeVType() {
-    MSVehicleType* vehType = MSVehicleType::build(*myCurrentVType, getFileName());
-    vehType->check();
-    if (!MSNet::getInstance()->getVehicleControl().addVType(vehType)) {
-        const std::string id = vehType->getID();
-        delete vehType;
-        if (!MSGlobals::gStateLoaded) {
-            throw ProcessError(TLF("Another vehicle type (or distribution) with the id '%' exists.", id));
+    MSVehicleType* vehType = nullptr;
+    if (myCurrentVTypeRef.empty()) {
+        vehType = MSVehicleType::build(*myCurrentVType, getFileName());
+        vehType->check();
+        if (!MSNet::getInstance()->getVehicleControl().addVType(vehType)) {
+            const std::string id = vehType->getID();
+            delete vehType;
+            if (!MSGlobals::gStateLoaded) {
+                throw ProcessError(TLF("Another vehicle type (or distribution) with the id '%' exists.", id));
+            }
         }
-    } else {
-        if (myCurrentVTypeDistribution != nullptr) {
-            myCurrentVTypeDistribution->add(vehType, vehType->getDefaultProbability());
+    }
+    if (myCurrentVTypeDistribution != nullptr) {
+        if (!myCurrentVTypeRef.empty()) {
+            const RandomDistributor<MSVehicleType*>* const dist = MSNet::getInstance()->getVehicleControl().getVTypeDistribution(myCurrentVTypeRef);
+            if (dist != nullptr) {
+                const double distProb = (myCurrentVTypeProbability >= 0 ? myCurrentVTypeProbability : 1) / dist->getOverallProb();
+                std::vector<double>::const_iterator probIt = dist->getProbs().begin();
+                for (MSVehicleType* const type : dist->getVals()) {
+                    myCurrentVTypeDistribution->add(type, distProb * *probIt);
+                    probIt++;
+                }
+                return;
+            } else {
+                vehType = MSNet::getInstance()->getVehicleControl().getVType(myCurrentVTypeRef);
+            }
         }
+        double probability = myCurrentVTypeProbability >= 0 ? myCurrentVTypeProbability : vehType->getDefaultProbability();
+        myCurrentVTypeDistribution->add(vehType, probability);
     }
 }
 
@@ -1150,7 +1202,9 @@ MSRouteHandler::addRideOrTransport(const SUMOSAXAttributes& attrs, const SumoXML
                 myVehicleParameter->depart = startVeh->depart;
             }
             if (startVeh == nullptr) {
-                if (mySkippedVehicles.count(vehID) == 0) {
+                if (myScaledVehicles.count(vehID) != 0) {
+                    WRITE_WARNINGF(TL("Skipping % '%' with triggered departure because vehicle '%' was removed by scaling."), agent, aid, vehID);
+                } else if (mySkippedVehicles.count(vehID) == 0) {
                     throw ProcessError("Unknown vehicle '" + vehID + "' in triggered departure for " + agent + " '" + aid + "'.");
                 }
                 // we cannot simply throw here because we need to parse the rest of the person (just to discard it)
@@ -1219,51 +1273,15 @@ MSRouteHandler::addRideOrTransport(const SUMOSAXAttributes& attrs, const SumoXML
 
 MSStoppingPlace*
 MSRouteHandler::retrieveStoppingPlace(const SUMOSAXAttributes& attrs, const std::string& errorSuffix, SUMOVehicleParameter::Stop* stopParam) {
-    bool ok = true;
-    // dummy stop parameter to hold the attributes
-    SUMOVehicleParameter::Stop stop;
-    if (stopParam != nullptr) {
-        stop = *stopParam;
-    } else {
-        stop.busstop = attrs.getOpt<std::string>(SUMO_ATTR_BUS_STOP, nullptr, ok, "");
-        stop.busstop = attrs.getOpt<std::string>(SUMO_ATTR_TRAIN_STOP, nullptr, ok, stop.busstop); // alias
-        stop.chargingStation = attrs.getOpt<std::string>(SUMO_ATTR_CHARGING_STATION, nullptr, ok, "");
-        stop.overheadWireSegment = attrs.getOpt<std::string>(SUMO_ATTR_OVERHEAD_WIRE_SEGMENT, nullptr, ok, "");
-        stop.containerstop = attrs.getOpt<std::string>(SUMO_ATTR_CONTAINER_STOP, nullptr, ok, "");
-        stop.parkingarea = attrs.getOpt<std::string>(SUMO_ATTR_PARKING_AREA, nullptr, ok, "");
-    }
     MSStoppingPlace* toStop = nullptr;
-    if (stop.busstop != "") {
-        toStop = MSNet::getInstance()->getStoppingPlace(stop.busstop, SUMO_TAG_BUS_STOP);
+    SumoXMLTag tag = SUMO_TAG_NOTHING;
+    std::string id;
+    bool ok = SUMOVehicleParserHelper::parseStopTag(attrs, stopParam, tag, id);
+    if (tag != SUMO_TAG_NOTHING) {
+        toStop = MSNet::getInstance()->getStoppingPlace(id, tag);
         if (toStop == nullptr) {
             ok = false;
-            WRITE_ERROR(TLF("The busStop '%' is not known%.", stop.busstop, errorSuffix));
-        }
-    } else if (stop.containerstop != "") {
-        toStop = MSNet::getInstance()->getStoppingPlace(stop.containerstop, SUMO_TAG_CONTAINER_STOP);
-        if (toStop == nullptr) {
-            ok = false;
-            WRITE_ERROR(TLF("The containerStop '%' is not known%.", stop.containerstop, errorSuffix));
-        }
-    } else if (stop.parkingarea != "") {
-        toStop = MSNet::getInstance()->getStoppingPlace(stop.parkingarea, SUMO_TAG_PARKING_AREA);
-        if (toStop == nullptr) {
-            ok = false;
-            WRITE_ERROR(TLF("The parkingArea '%' is not known%.", stop.parkingarea, errorSuffix));
-        }
-    } else if (stop.chargingStation != "") {
-        // ok, we have a charging station
-        toStop = MSNet::getInstance()->getStoppingPlace(stop.chargingStation, SUMO_TAG_CHARGING_STATION);
-        if (toStop == nullptr) {
-            ok = false;
-            WRITE_ERROR(TLF("The chargingStation '%' is not known%.", stop.chargingStation, errorSuffix));
-        }
-    } else if (stop.overheadWireSegment != "") {
-        // ok, we have an overhead wire segment
-        toStop = MSNet::getInstance()->getStoppingPlace(stop.overheadWireSegment, SUMO_TAG_OVERHEAD_WIRE_SEGMENT);
-        if (toStop == nullptr) {
-            ok = false;
-            WRITE_ERROR(TLF("The overhead wire segment '%' is not known%.", stop.overheadWireSegment, errorSuffix));
+            WRITE_ERROR(TLF("The % '%' is not known%.", toString(tag), id, errorSuffix));
         }
     }
     if (!ok && MSGlobals::gCheckRoutes) {
@@ -1510,9 +1528,18 @@ MSRouteHandler::parseWalkPositions(const SUMOSAXAttributes& attrs, const std::st
 
         bs = retrieveStoppingPlace(attrs, " " + description);
         if (bs != nullptr) {
-            arrivalPos = bs->getAccessPos(toEdge != nullptr ? toEdge : &bs->getLane().getEdge());
+            const MSEdge* const arrivalEdge = toEdge != nullptr ? toEdge : &bs->getLane().getEdge();
+            arrivalPos = bs->getAccessPos(arrivalEdge);
             if (arrivalPos < 0) {
-                throw ProcessError("Bus stop '" + bs->getID() + "' is not connected to arrival edge '" + toEdge->getID() + "' for " + description + ".");
+                const std::string message = TLF("Bus stop '%' is not connected to arrival edge '%' for %.",
+                                               bs->getID(), arrivalEdge->getID(), description);
+                if (MSGlobals::gCheckRoutes) {
+                    throw ProcessError(message);
+                }
+                WRITE_WARNINGF(TL("% Skipping this plan."), message);
+                // The person or person flow is the parent of this stage.
+                myDiscardedTransportableDepth = myElementStack.size() - 1;
+                return;
             }
             if (attrs.hasAttribute(SUMO_ATTR_ARRIVALPOS)) {
                 const double length = toEdge != nullptr ? toEdge->getLength() : bs->getLane().getLength();
@@ -1556,13 +1583,22 @@ MSRouteHandler::addPersonTrip(const SUMOSAXAttributes& attrs) {
         const MSEdge* to = nullptr;
         parseFromViaTo(SUMO_TAG_PERSON, attrs);
         myInsertStopEdgesAt = -1;
-        if (attrs.hasAttribute(SUMO_ATTR_FROM) || attrs.hasAttribute(SUMO_ATTR_FROM_JUNCTION) || attrs.hasAttribute(SUMO_ATTR_FROM_TAZ)
-                || attrs.hasAttribute(SUMO_ATTR_FROMXY) || attrs.hasAttribute(SUMO_ATTR_FROMLONLAT)) {
+        const bool hasExplicitFrom = (attrs.hasAttribute(SUMO_ATTR_FROM) || attrs.hasAttribute(SUMO_ATTR_FROM_JUNCTION)
+                                      || attrs.hasAttribute(SUMO_ATTR_FROM_TAZ) || attrs.hasAttribute(SUMO_ATTR_FROMXY)
+                                      || attrs.hasAttribute(SUMO_ATTR_FROMLONLAT));
+        if (hasExplicitFrom) {
             from = myActiveRoute.front();
         } else if (myActiveTransportablePlan->empty()) {
             throw ProcessError(TLF("Start edge not defined for person '%'.", myVehicleParameter->id));
         } else {
             from = myActiveTransportablePlan->back()->getDestination();
+        }
+        if (hasExplicitFrom && !myActiveTransportablePlan->empty()) {
+            const MSEdge* const previousDestination = myActiveTransportablePlan->back()->getDestination();
+            if (previousDestination != nullptr && previousDestination != from) {
+                WRITE_WARNINGF(TL("Person '%' jumps from edge '%' to personTrip origin edge '%'."),
+                               id, previousDestination->getID(), from->getID());
+            }
         }
         if (attrs.hasAttribute(SUMO_ATTR_TO) || attrs.hasAttribute(SUMO_ATTR_TO_JUNCTION) || attrs.hasAttribute(SUMO_ATTR_TO_TAZ)
                 || attrs.hasAttribute(SUMO_ATTR_TOXY) || attrs.hasAttribute(SUMO_ATTR_TOLONLAT)) {
@@ -1578,6 +1614,9 @@ MSRouteHandler::addPersonTrip(const SUMOSAXAttributes& attrs) {
         double arrivalPos = 0;
         MSStoppingPlace* stoppingPlace = nullptr;
         parseWalkPositions(attrs, myVehicleParameter->id, from, to, departPos, arrivalPos, stoppingPlace, nullptr, ok);
+        if (myDiscardedTransportableDepth != 0) {
+            return;
+        }
 
         SVCPermissions modeSet = 0;
         if (attrs.hasAttribute(SUMO_ATTR_MODES)) {
@@ -1675,6 +1714,9 @@ MSRouteHandler::addWalk(const SUMOSAXAttributes& attrs) {
                 myActiveTransportablePlan->push_back(new MSStageWaiting(myActiveRoute.front(), nullptr, -1, myVehicleParameter->depart, initialDepartPos, "start", true));
             }
             parseWalkPositions(attrs, myVehicleParameter->id, myActiveRoute.front(), myActiveRoute.back(), departPos, arrivalPos, bs, myActiveTransportablePlan->back(), ok);
+            if (myDiscardedTransportableDepth != 0) {
+                return;
+            }
             if (myActiveRoute.empty()) {
                 throw ProcessError(TLF("No edges to walk for person '%'.", myVehicleParameter->id));
             }
@@ -1876,6 +1918,13 @@ MSRouteHandler::initLaneTree(NamedRTree* tree) {
 SumoRNG*
 MSRouteHandler::getRNG() {
     return &myParsingRNG;
+}
+
+
+const SUMOVTypeParameter*
+MSRouteHandler::getVTypeParameter(const std::string& refid) {
+    const auto t = MSNet::getInstance()->getVehicleControl().getVType(refid);
+    return t != nullptr ? &t->getParameter() : nullptr;
 }
 
 

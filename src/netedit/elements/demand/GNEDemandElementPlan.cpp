@@ -143,7 +143,8 @@ GNEDemandElementPlan::getPlanPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& 
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, myPlanElement);
     // build common options
-    myPlanElement->buildPopUpMenuCommonOptions(ret, app, myPlanElement->myNet->getViewNet(), myPlanElement->getTagProperty()->getTag(), myPlanElement->isAttributeCarrierSelected());
+    myPlanElement->buildPopUpMenuCommonOptions(ret, app, myPlanElement->myNet->getViewNet(), myPlanElement->getTagProperty()->getTag(),
+            myPlanElement->isAttributeCarrierSelected(), myPlanElement->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     GUIDesigns::buildFXMenuCommand(ret, ("Cursor position in view: " + toString(getPlanPositionInView().x()) + "," + toString(getPlanPositionInView().y())).c_str(), nullptr, nullptr, 0);
     return ret;
 }
@@ -1055,7 +1056,7 @@ GNEDemandElementPlan::drawPlanLanePartial(const bool drawPlan, const GUIVisualiz
                 (tagProperty->isPlanContainer() && s.checkDrawContainer(d, myPlanElement->isAttributeCarrierSelected()))) {
             // Add a draw matrix
             GLHelper::pushMatrix();
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             myPlanElement->drawInLayer(myPlanElement->getType(), offsetFront);
             // Set color
             GLHelper::setColor(myPlanElement->drawUsingSelectColor() ? planSelectedColor : planColor);
@@ -1126,7 +1127,7 @@ GNEDemandElementPlan::drawPlanJunctionPartial(const bool drawPlan, const GUIVisu
         if (!s.drawForViewObjectsHandler) {
             // push a draw matrix
             GLHelper::pushMatrix();
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             myPlanElement->drawInLayer(myPlanElement->getType(), offsetFront);
             // Set plan color
             GLHelper::setColor(myPlanElement->drawUsingSelectColor() ? planSelectedColor : planColor);
@@ -1313,7 +1314,7 @@ GNEDemandElementPlan::drawEndPosition(const GUIVisualizationSettings& /* s */, c
         // translate to pos and move to
         glTranslated(geometryEndPos.x(), geometryEndPos.y(), 4);
         // resolution of drawn circle depending of the zoom (To improve smothness)
-        GLHelper::drawFilledCircleDetailled(d, endPosRadius);
+        GLHelper::drawFilledCircleDetailed(d, endPosRadius);
         // pop draw matrix
         GLHelper::popMatrix();
     }

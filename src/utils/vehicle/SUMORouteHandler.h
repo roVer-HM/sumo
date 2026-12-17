@@ -71,6 +71,11 @@ public:
     /// @brief Returns the last loaded depart time
     SUMOTime getLastDepart() const;
 
+    /// @brief get parsing RNG
+    static SumoRNG* getParsingRNG() {
+        return &myParsingRNG;
+    }
+
 protected:
     /// @name inherited from GenericSAXHandler
     //@{
@@ -200,6 +205,9 @@ protected:
     bool parseStop(SUMOVehicleParameter::Stop& stop, const SUMOSAXAttributes& attrs, std::string errorSuffix, MsgHandler* const errorOutput);
 
 protected:
+    virtual const SUMOVTypeParameter* getVTypeParameter(const std::string& refid) = 0;
+
+protected:
     /// @brief flag to enable or disable hard fails
     const bool myHardFail;
 
@@ -233,6 +241,12 @@ protected:
     /// @brief The currently parsed vehicle type
     SUMOVTypeParameter* myCurrentVType;
 
+    /// @brief if the currently parsed vType is only a reference to an existing type, store the refId
+    std::string myCurrentVTypeRef;
+
+    /// @brief if the currently parsed vType is only a reference, store the probability here
+    double myCurrentVTypeProbability;
+
     /// @brief The default value for flow begins
     SUMOTime myBeginDefault;
 
@@ -253,6 +267,12 @@ protected:
 
     /// @brief IDs of skipped vehicles to suppress errors for the triggered transportables within
     std::set<std::string> mySkippedVehicles;
+
+    /// @brief IDs of vehicles that were removed by scaling (to warn for the triggered transportables)
+    std::set<std::string> myScaledVehicles;
+
+    /// @brief A random number generator used to choose from vtype/route distributions and computing the speed factors
+    static SumoRNG myParsingRNG;
 
 private:
     /// @brief Invalidated copy constructor

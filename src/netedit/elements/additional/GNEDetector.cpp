@@ -245,20 +245,20 @@ GNEDetector::isDetectorValid(SumoXMLAttr key, const std::string& value) {
                 return (canParse<double>(value) && (parse<double>(value) >= 0));
             }
         case SUMO_ATTR_NAME:
-            return SUMOXMLDefinitions::isValidAttribute(value);
+            return StringUtils::isValidAttribute(value);
         case SUMO_ATTR_FILE:
-            return SUMOXMLDefinitions::isValidFilename(value);
+            return StringUtils::isValidFilename(value);
         case SUMO_ATTR_VTYPES:
             if (value.empty()) {
                 return true;
             } else {
-                return SUMOXMLDefinitions::isValidListOfTypeID(value);
+                return StringUtils::isValidListOfTypeID(value);
             }
         case SUMO_ATTR_NEXT_EDGES:
             if (value.empty()) {
                 return true;
             } else {
-                return SUMOXMLDefinitions::isValidListOfNetIDs(value);
+                return StringUtils::isValidListOfNetIDs(value);
             }
         case SUMO_ATTR_DETECT_PERSONS:
             if (value.empty()) {
@@ -411,7 +411,7 @@ GNEDetector::drawE1DetectorLogo(const GUIVisualizationSettings& s, const GUIVisu
         const double rot = s.getTextAngle(myAdditionalGeometry.getShapeRotations().front() + 90);
         // Start pushing matrix
         GLHelper::pushMatrix();
-        // Traslate to position
+        // Translate to position
         glTranslated(pos.x(), pos.y(), 0.1);
         // scale text
         glScaled(exaggeration, exaggeration, 1);
@@ -436,7 +436,7 @@ GNEDetector::drawE2DetectorLogo(const GUIVisualizationSettings& s, const GUIVisu
         const double rot = s.getTextAngle(myAdditionalGeometry.getShape().rotationDegreeAtOffset(middlePoint) + 90);
         // Start pushing matrix
         GLHelper::pushMatrix();
-        // Traslate to position
+        // Translate to position
         glTranslated(pos.x(), pos.y(), 0.1);
         // scale text
         glScaled(exaggeration, exaggeration, 1);

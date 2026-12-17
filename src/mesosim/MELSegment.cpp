@@ -1,0 +1,206 @@
+/****************************************************************************/
+// Eclipse SUMO, Simulation of Urban MObility; see https://eclipse.dev/sumo
+// Copyright (C) 2001-2026 German Aerospace Center (DLR) and others.
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// https://www.eclipse.org/legal/epl-2.0/
+// This Source Code may also be made available under the following Secondary
+// Licenses when the conditions for such availability set forth in the Eclipse
+// Public License 2.0 are satisfied: GNU General Public License, version 2
+// or later which is available at
+// https://www.gnu.org/licenses/old-licenses/gpl-2.0-standalone.html
+// SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later
+/****************************************************************************/
+/// @file    MELSegment.cpp
+/// @author  Jakob Erdmann
+/// @date    Tue, July 2026
+///
+// A LTM (LIFT)-model segment
+/****************************************************************************/
+#include <config.h>
+
+#include <algorithm>
+#include <limits>
+#include <utils/common/StdDefs.h>
+#include <microsim/MSGlobals.h>
+#include <microsim/MSEdge.h>
+#include <microsim/MSJunction.h>
+#include <microsim/MSNet.h>
+#include <microsim/MSLane.h>
+#include <microsim/MSLink.h>
+#include <microsim/MSMoveReminder.h>
+#include <microsim/traffic_lights/MSTrafficLightLogic.h>
+#include <microsim/traffic_lights/MSDriveWay.h>
+#include <microsim/traffic_lights/MSRailSignalControl.h>
+#include <microsim/output/MSXMLRawOut.h>
+#include <microsim/output/MSDetectorFileOutput.h>
+#include <microsim/MSVehicleControl.h>
+#include <microsim/devices/MSDevice.h>
+#include <utils/common/FileHelpers.h>
+#include <utils/common/MsgHandler.h>
+#include <utils/common/iodevices/OutputDevice.h>
+#include <utils/common/RandHelper.h>
+#include <utils/common/StringTokenizer.h>
+#include <utils/common/StringUtils.h>
+#include <utils/common/ToString.h>
+#include "MEVehicle.h"
+#include "MELoop.h"
+#include "MELSegment.h"
+
+#define DEFAULT_VEH_LENGTH_WITH_GAP (SUMOVTypeParameter::getDefault().length + SUMOVTypeParameter::getDefault().minGap)
+
+//#define DEBUG_OPENED
+//#define DEBUG_JAMTHRESHOLD
+//#define DEBUG_COND (getID() == "blocker")
+//#define DEBUG_COND (true)
+#define DEBUG_COND (myEdge.isSelected())
+#define DEBUG_COND2(obj) ((obj != 0 && (obj)->isSelected()))
+
+
+// ===========================================================================
+// static member definition
+// ===========================================================================
+
+
+// ===========================================================================
+// MELSegment method definitions
+// ===========================================================================
+MELSegment::MELSegment(const std::string& id,
+                       const MSEdge& parent, MESegment* next,
+                       const double length, const double speed,
+                       const int idx,
+                       const bool multiQueue,
+                       const MesoEdgeType& edgeType):
+    MESegment(id, parent, next, length, speed, idx, multiQueue, edgeType),
+    // the gap only has to pass the vehicles that fit into the segment (the remaining length cannot be occupied)
+    myJamLength(MAX2(1., floor(length / DEFAULT_VEH_LENGTH_WITH_GAP)) * DEFAULT_VEH_LENGTH_WITH_GAP) {
+    myGapTimes.resize(myQueues.size());
+    myJamGapTimes.resize(myQueues.size(), -1);
+}
+
+
+SUMOTime
+MELSegment::computeHeadway(Queue& /*q*/, const Queue& /*qNext*/, const MESegment* const /*next*/, const MEVehicle* veh) const {
+    // @note: it might seem sensible to check veh->getQueuingTimeLoss() here but
+    // then the queing state would be "sticky" because queuingTimeLoss is computed with tau_ff
+    // and every leader car that uses tau_jf applies queing timeLoss to it's followers
+    const SUMOTime waiting = veh->getWaitingTime();
+    SUMOTime headway = tauWithVehLength(waiting > 0 ? myTau_ff + MIN2(waiting, myTau_jf - myTau_ff) : myTau_ff,
+                                        veh->getVehicleType().getLengthWithGap(),
+                                        veh->getVehicleType().getCarFollowModel().getHeadwayTime());
+    if (myTLSPenalty) {
+        const MSLink* const tllink = getLink(veh, true);
+        if (tllink != nullptr && tllink->isTLSControlled()) {
+            assert(tllink->getGreenFraction() > 0);
+            headway = (SUMOTime)((double)headway / tllink->getGreenFraction());
+        }
+    }
+    return headway;
+}
+
+
+void
+MELSegment::send(MEVehicle* veh, MESegment* const next, const int nextQIdx, SUMOTime time, const MSMoveReminder::Notification reason) {
+    GapTimes& gapTimes = myGapTimes[veh->getQueIndex()];
+    // record time when the gap vacated by ego will reach the upstream end of the segment
+    // gaps travel quickly in free flow (the number of gaps and vehicles stays below the segment capacity)
+    // but they travel more slowly when queued (startupDelay)
+    const SUMOTime waveTime = (SUMOTime)(myJamLength * (double)(veh->getQueuingTimeLoss() > 0 ? myTau_jj : myTau_ff) / DEFAULT_VEH_LENGTH_WITH_GAP);
+    // the entering vehicle needs this long to drive through the length that cannot be occupied
+    const SUMOTime remainderTime = TIME2STEPS(MAX2(0., myLength - myJamLength) / myEdge.getSpeedLimit());
+    gapTimes.insert(gapTimes.begin(), time + MAX2((SUMOTime)0, waveTime - remainderTime));
+    if (veh->getQueuingTimeLoss() > 0) {
+        // gaps are inserted in order of departure, so this gap is the last one left by a queued vehicle
+        myJamGapTimes[veh->getQueIndex()] = gapTimes.front();
+    }
+    MESegment::send(veh, next, nextQIdx, time, reason);
+}
+
+
+void
+MELSegment::updateEntryBlockTime(SUMOTime time) {
+    for (int qIdx = 0; qIdx < (int)myQueues.size(); qIdx++) {
+        Queue& q = myQueues[qIdx];
+        int numGaps = numTravelingGaps(qIdx, time);
+        if (numGaps == 0) {
+            continue;
+        }
+        // gap times are sorted in descending order, the gap which reaches the upstream end first is at the back
+        const GapTimes& gapTimes = myGapTimes[qIdx];
+        SUMOTime unblockTime = gapTimes.back();
+        if (myJamGapTimes[qIdx] > time) {
+            // While a jam discharges, the entering vehicle needs space in addition to the vehicles and the traveling gaps.
+            numGaps++;
+        } else {
+            // In free flow the constraint is exactly binding at capacity (the free-flow headway equals the gap travel
+            // time per vehicle). Since a gap only frees space once it has reached the upstream end, rounding would block
+            // vehicles and cause phantom jams (#18684). The next vehicle cannot follow the entering vehicle before tau_ff
+            // so gaps that arrive within this time are counted as arrived
+            auto it = gapTimes.rbegin();
+            while (it != gapTimes.rend() && *it <= time + myTau_ff) {
+                ++it;
+                numGaps--;
+            }
+            if (it == gapTimes.rend()) {
+                continue;
+            }
+            unblockTime = *it - myTau_ff;
+        }
+        if (q.getOccupancy() + (double)numGaps * DEFAULT_VEH_LENGTH_WITH_GAP > myQueueCapacity) {
+            // segment is jammed because the empty spaces have not yet reached the upstream end.
+            q.setEntryBlockTime(MAX2(q.getEntryBlockTime(), unblockTime));
+        }
+    }
+}
+
+
+bool
+MELSegment::hasSpaceForInsertion(const Queue& /*q*/, int qIdx, double newOccupancy, SUMOTime entryTime) const {
+    return newOccupancy + (double)numTravelingGaps(qIdx, entryTime) * DEFAULT_VEH_LENGTH_WITH_GAP <= myQueueCapacity;
+}
+
+
+bool
+MELSegment::hasTravelingGaps(int qIdx, SUMOTime time) const {
+    return numTravelingGaps(qIdx, time) > 0;
+}
+
+
+int
+MELSegment::numTravelingGaps(int qIdx, SUMOTime time) const {
+    GapTimes& gapTimes = const_cast<GapTimes&>(myGapTimes[qIdx]);
+    while (!gapTimes.empty() && gapTimes.back() <= time) {
+        gapTimes.pop_back();
+    }
+    return (int)gapTimes.size();
+}
+
+
+std::string
+MELSegment::getQueueExtraState(int qIdx) const {
+    const GapTimes& gapTimes = myGapTimes[qIdx];
+    std::string state = joinToString(gapTimes, " ");
+    if (!gapTimes.empty() && myJamGapTimes[qIdx] >= gapTimes.back()) {
+        // a gap left by a queued vehicle is still traveling
+        state += " j" + toString(myJamGapTimes[qIdx]);
+    }
+    return state;
+}
+
+
+void
+MELSegment::loadQueueExtraState(int qIdx, const std::string& state, SUMOTime offset) {
+    GapTimes& gapTimes = myGapTimes[qIdx];
+    gapTimes.clear();
+    myJamGapTimes[qIdx] = -1;
+    for (const std::string& t : StringTokenizer(state).getVector()) {
+        if (t[0] == 'j') {
+            myJamGapTimes[qIdx] = StringUtils::toLong(t.substr(1)) - offset;
+        } else {
+            gapTimes.push_back(StringUtils::toLong(t) - offset);
+        }
+    }
+}
+
+
+/****************************************************************************/

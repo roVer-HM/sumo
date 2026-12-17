@@ -1,4 +1,4 @@
-Eclipse SUMO netgenerate v1_26_0+0671-ff4ec946b20
+Eclipse SUMO netgenerate v1_28_0+0001-b9466dc3ede
  Copyright (C) 2001-2026 German Aerospace Center (DLR) and others; https://sumo.dlr.de
 Synthetic network generator for the microscopic, multi-modal traffic simulation
  SUMO.
@@ -105,7 +105,7 @@ Output Options:
                                         'csv', 'parquet')
   --output.column-header STR           How to derive column headers from
                                         attribute names ('none', 'tag', 'auto',
-                                        'plain')
+                                        'plain', 'full')
   --output.column-separator STR        Separator in CSV output
   -H, --human-readable-time            Write time values as hour:minute:second
                                         or day:hour:minute:second rather than
@@ -138,6 +138,7 @@ Output Options:
                                         write
   --dlr-navteq.precision INT           The network coordinates are written with
                                         the specified level of output precision
+  --dlr-navteq.plain                   Write extra attributes into plain output
   --output.street-names                Street names will be included in the
                                         output (if available)
   --output.original-names              Writes original names, if given, as
@@ -230,6 +231,18 @@ Processing Options:
   --edges.join                         Merges edges which connect the same
                                         nodes and are close to each other
                                         (recommended for VISSIM import)
+  --tls.actuated.jam-threshold FLOAT   Sets default jam-threshold parameter for
+                                        all actuation detectors
+  --tls.actuated.show-detectors        Sets default show-detectors parameter
+                                        for all actuation detectors
+  --tls.actuated.passing-time FLOAT    Sets default passing-time parameter for
+                                        all actuation detectors
+  --tls.actuated.detector-gap FLOAT    Sets default detector-gap parameter for
+                                        all actuation detectors
+  --tls.actuated.detector-length FLOAT  Sets default detector-length parameter
+                                        for all actuation detectors
+  --tls.actuated.inactive-threshold FLOAT  Sets default inactive-threshold
+                                        parameter for all actuation detectors
 
 Building Defaults Options:
   -L, --default.lanenumber INT         The default number of lanes in an edge

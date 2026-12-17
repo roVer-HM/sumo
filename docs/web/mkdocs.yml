@@ -23,9 +23,9 @@ theme:
   name: mkdocs
   custom_dir: theme/
   shortcuts:
-    help: 191     # ?
-    search: 83    # s
-    edit: 69      # e
+    help: "?"
+    search: "s"
+    edit: "e"
 
 validation:
   links:
@@ -40,7 +40,7 @@ plugins:
       dir: images
       excluded_files:
         - apple-touch-icon.png
-        - favicon.ico
+        - favicon.svg
         - image-facebook.jpg
         - mkdocs-grid.png
         - sumo-logo.png
@@ -50,6 +50,8 @@ plugins:
       console_log:
         enabled: true
         log_level: WARNING
+      zip_log:
+        enabled: false
   - redirects:
       redirect_maps:
           "Car-Following-Models.md" : "Car-Following-Models/index.md"
@@ -100,11 +102,10 @@ markdown_extensions:
       user: eclipse-sumo
       repo: sumo
   - plantuml_markdown
-  - codehilite
 
 extra:
-    Version: 1.27.1
-    ReleaseDate: 25.06.2026
+    Version: 1.29.0
+    ReleaseDate: 03.12.2026
     DOI: "10.5281/zenodo.13907886"
 
     AdditionalFile: '[*additional-file*](/docs/sumo.html#format_of_additional_files)'

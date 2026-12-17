@@ -561,6 +561,11 @@ TraCIAPI::EdgeScope::getLastStepMeanSpeed(const std::string& edgeID) const {
 }
 
 double
+TraCIAPI::EdgeScope::getMaxSpeed(const std::string& edgeID) const {
+    return getDouble(libsumo::VAR_MAXSPEED, edgeID);
+}
+
+double
 TraCIAPI::EdgeScope::getLastStepOccupancy(const std::string& edgeID) const {
     return getDouble(libsumo::LAST_STEP_OCCUPANCY, edgeID);
 }
@@ -1223,6 +1228,11 @@ TraCIAPI::PolygonScope::getLineWidth(const std::string& polygonID) const {
     return getDouble(libsumo::VAR_WIDTH, polygonID);
 }
 
+double
+TraCIAPI::PolygonScope::getHeight(const std::string& polygonID) const {
+    return getDouble(libsumo::VAR_HEIGHT, polygonID);
+}
+
 bool
 TraCIAPI::PolygonScope::getFilled(const std::string& polygonID) const {
     return getInt(libsumo::VAR_FILL, polygonID) != 0;
@@ -1249,6 +1259,15 @@ TraCIAPI::PolygonScope::setLineWidth(const std::string& polygonID, const double 
     content.writeUnsignedByte(libsumo::TYPE_DOUBLE);
     content.writeDouble(lineWidth);
     myParent.createCommand(libsumo::CMD_SET_POLYGON_VARIABLE, libsumo::VAR_WIDTH, polygonID, &content);
+    myParent.processSet(libsumo::CMD_SET_POLYGON_VARIABLE);
+}
+
+void
+TraCIAPI::PolygonScope::setHeight(const std::string& polygonID, const double height) const {
+    tcpip::Storage content;
+    content.writeUnsignedByte(libsumo::TYPE_DOUBLE);
+    content.writeDouble(height);
+    myParent.createCommand(libsumo::CMD_SET_POLYGON_VARIABLE, libsumo::VAR_HEIGHT, polygonID, &content);
     myParent.processSet(libsumo::CMD_SET_POLYGON_VARIABLE);
 }
 
@@ -1657,16 +1676,22 @@ TraCIAPI::TrafficLightScope::getAllProgramLogics(const std::string& tlsID) const
         const int logicNo = myParent.myInput.readInt();
         for (int i = 0; i < logicNo; ++i) {
             myParent.myInput.readUnsignedByte();
-            myParent.myInput.readInt();
+            const int numElements = myParent.myInput.readInt();
             myParent.myInput.readUnsignedByte();
             const std::string programID = myParent.myInput.readString();
             myParent.myInput.readUnsignedByte();
             const int type = myParent.myInput.readInt();
             myParent.myInput.readUnsignedByte();
             const int phaseIndex = myParent.myInput.readInt();
+            double offset = 0.;
+            if (numElements == 6) {
+                myParent.myInput.readUnsignedByte();
+                offset = myParent.myInput.readDouble();
+            }
             myParent.myInput.readUnsignedByte();
             const int phaseNumber = myParent.myInput.readInt();
             libsumo::TraCILogic logic(programID, type, phaseIndex);
+            logic.offset = offset;
             for (int j = 0; j < phaseNumber; j++) {
                 myParent.myInput.readUnsignedByte();
                 myParent.myInput.readInt();
@@ -1818,14 +1843,19 @@ TraCIAPI::TrafficLightScope::setPhaseDuration(const std::string& tlsID, double p
 void
 TraCIAPI::TrafficLightScope::setProgramLogic(const std::string& tlsID, const libsumo::TraCILogic& logic) const {
     tcpip::Storage content;
+    const bool withOffset = logic.offset != 0.;
     content.writeUnsignedByte(libsumo::TYPE_COMPOUND);
-    content.writeInt(5);
+    content.writeInt(withOffset ? 6 : 5);
     content.writeUnsignedByte(libsumo::TYPE_STRING);
     content.writeString(logic.programID);
     content.writeUnsignedByte(libsumo::TYPE_INTEGER);
     content.writeInt(logic.type);
     content.writeUnsignedByte(libsumo::TYPE_INTEGER);
     content.writeInt(logic.currentPhaseIndex);
+    if (withOffset) {
+        content.writeUnsignedByte(libsumo::TYPE_DOUBLE);
+        content.writeDouble(logic.offset);
+    }
     content.writeUnsignedByte(libsumo::TYPE_COMPOUND);
     content.writeInt((int)logic.phases.size());
     for (const std::shared_ptr<libsumo::TraCIPhase>& p : logic.phases) {
@@ -2260,6 +2290,11 @@ TraCIAPI::VehicleScope::getRoadID(const std::string& vehicleID) const {
 std::string
 TraCIAPI::VehicleScope::getLaneID(const std::string& vehicleID) const {
     return getString(libsumo::VAR_LANE_ID, vehicleID);
+}
+
+std::string
+TraCIAPI::VehicleScope::getShadowLaneID(const std::string& vehicleID) const {
+    return getString(libsumo::VAR_SHADOW_LANE_ID, vehicleID);
 }
 
 int

@@ -48,9 +48,9 @@
 #include <microsim/traffic_lights/MSRailSignalControl.h>
 #include <microsim/traffic_lights/MSRailSignalConstraint.h>
 #include <mesosim/MESegment.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/common/UtilExceptions.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/sysframe/GeoConvHelper.h>
 #include <utils/shapes/ShapeContainer.h>
 #include <utils/shapes/Shape.h>
 
@@ -283,7 +283,7 @@ NLHandler::myStartElement(int element,
             }
             case SUMO_TAG_STOPOFFSET: {
                 bool ok = true;
-                const StopOffset stopOffset(attrs, ok);
+                const StopOffset stopOffset = attrs.getStopOffset(ok);
                 if (!ok) {
                     WRITE_ERROR(myEdgeControlBuilder.reportCurrentEdgeOrLane());
                 } else {
@@ -312,6 +312,9 @@ NLHandler::myStartElement(int element,
                 break;
             case SUMO_TAG_DEADLOCK:
                 addDeadlock(attrs);
+                break;
+            case SUMO_TAG_ROUTEPART:
+                addDeadlockRoute(attrs);
                 break;
             default:
                 break;
@@ -822,6 +825,7 @@ NLHandler::initTrafficLightLogic(const SUMOSAXAttributes& attrs) {
             WRITE_ERRORF(TL("Traffic light '%' has unknown type '%'."), id, typeS);
         }
         if (MSGlobals::gUseMesoSim && type != TrafficLightType::STATIC
+                && type != TrafficLightType::ACTUATED
                 && type != TrafficLightType::RAIL_SIGNAL
                 && type != TrafficLightType::RAIL_CROSSING
                 && type != TrafficLightType::OFF) {
@@ -977,6 +981,7 @@ NLHandler::addE1Detector(const SUMOSAXAttributes& attrs) {
     const std::string name = attrs.getOpt<std::string>(SUMO_ATTR_NAME, id.c_str(), ok, "");
     const std::string vTypes = attrs.getOpt<std::string>(SUMO_ATTR_VTYPES, id.c_str(), ok, "");
     const std::string nextEdges = attrs.getOpt<std::string>(SUMO_ATTR_NEXT_EDGES, id.c_str(), ok, "");
+    const bool mesoTLS = attrs.getOpt<bool>(SUMO_ATTR_MESO_TLS, id.c_str(), ok, false);
     const std::string lane = attrs.get<std::string>(SUMO_ATTR_LANE, id.c_str(), ok);
     const std::string file = attrs.get<std::string>(SUMO_ATTR_FILE, id.c_str(), ok);
     const std::string detectPersonsString = attrs.getOpt<std::string>(SUMO_ATTR_DETECT_PERSONS, id.c_str(), ok, "");
@@ -988,7 +993,7 @@ NLHandler::addE1Detector(const SUMOSAXAttributes& attrs) {
     try {
         Parameterised* det = myDetectorBuilder.buildInductLoop(id, lane, position, length, period,
                              FileHelpers::checkForRelativity(file, getFileName()),
-                             friendlyPos, name, vTypes, nextEdges, detectPersons);
+                             friendlyPos, name, vTypes, nextEdges, mesoTLS, detectPersons);
         myLastParameterised.push_back(det);
     } catch (InvalidArgument& e) {
         myCurrentIsBroken = true;
@@ -1338,12 +1343,13 @@ NLHandler::addEdgeLaneMeanData(const SUMOSAXAttributes& attrs, int objecttype) {
     const double maxTravelTime = attrs.getOpt<double>(SUMO_ATTR_MAX_TRAVELTIME, id.c_str(), ok, 100000);
     const double minSamples = attrs.getOpt<double>(SUMO_ATTR_MIN_SAMPLES, id.c_str(), ok, 0);
     const double haltingSpeedThreshold = attrs.getOpt<double>(SUMO_ATTR_HALTING_SPEED_THRESHOLD, id.c_str(), ok, POSITION_EPS);
+    const double haltingSpeedThresholdRel = attrs.getOpt<double>(SUMO_ATTR_HALTING_SPEED_THRESHOLD_RELATIVE, id.c_str(), ok, 0);
     const std::string excludeEmpty = attrs.getOpt<std::string>(SUMO_ATTR_EXCLUDE_EMPTY, id.c_str(), ok, "false");
     const bool withInternal = attrs.getOpt<bool>(SUMO_ATTR_WITH_INTERNAL, id.c_str(), ok, false);
     const bool trackVehicles = attrs.getOpt<bool>(SUMO_ATTR_TRACK_VEHICLES, id.c_str(), ok, false);
     const std::string detectPersonsString = attrs.getOpt<std::string>(SUMO_ATTR_DETECT_PERSONS, id.c_str(), ok, "");
     const std::string file = attrs.get<std::string>(SUMO_ATTR_FILE, id.c_str(), ok);
-    const std::string type = attrs.getOpt<std::string>(SUMO_ATTR_TYPE, id.c_str(), ok, "performance");
+    const std::string type = attrs.getOpt<std::string>(SUMO_ATTR_TYPE, id.c_str(), ok, "");
     std::string vtypes = attrs.getOpt<std::string>(SUMO_ATTR_VTYPES, id.c_str(), ok, "");
     const std::string writeAttributes = attrs.getOpt<std::string>(SUMO_ATTR_WRITE_ATTRIBUTES, id.c_str(), ok, "");
     const SUMOTime period = attrs.getOptPeriod(id.c_str(), ok, -1);
@@ -1403,7 +1409,7 @@ NLHandler::addEdgeLaneMeanData(const SUMOSAXAttributes& attrs, int objecttype) {
     try {
         myDetectorBuilder.createEdgeLaneMeanData(id, period, begin, end,
                 type, useLanes, excludeEmpty, withInternal, trackVehicles, detectPersons,
-                maxTravelTime, minSamples, haltingSpeedThreshold, vtypes, writeAttributes, edges, aggregate,
+                maxTravelTime, minSamples, haltingSpeedThreshold, haltingSpeedThresholdRel, vtypes, writeAttributes, edges, aggregate,
                 FileHelpers::checkForRelativity(file, getFileName()));
     } catch (InvalidArgument& e) {
         WRITE_ERROR(e.what());
@@ -1735,8 +1741,18 @@ NLHandler::addDeadlock(const SUMOSAXAttributes& attrs) {
             throw InvalidArgument("Rail signal '" + toString(id) + "' in " + toString(SUMO_TAG_DEADLOCK) + " is not known");
         }
     }
-    MSRailSignalControl::getInstance().addDeadlockCheck(signals);
+    MSRailSignalControl::getInstance().loadDeadlockCheck(signals);
 }
+
+
+void
+NLHandler::addDeadlockRoute(const SUMOSAXAttributes& attrs) {
+    bool ok = true;
+    ConstMSEdgeVector edges;
+    MSEdge::parseEdgesList(attrs.get<std::string>(SUMO_ATTR_EDGES, "deadlock", ok), edges, "deadlock");
+    MSRailSignalControl::getInstance().loadDeadlockRoute(edges);
+}
+
 
 // ----------------------------------
 void

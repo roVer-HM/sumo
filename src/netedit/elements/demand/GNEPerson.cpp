@@ -18,6 +18,8 @@
 // Representation of persons in netedit
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <microsim/devices/MSDevice_BTreceiver.h>
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementPlanParent.h>
@@ -58,7 +60,7 @@ GNEPerson::GNEPersonPopupMenu::GNEPersonPopupMenu(GNEPerson* person, GUIMainWind
     myTransformToPerson(nullptr),
     myTransformToPersonFlow(nullptr) {
     // build common options
-    person->buildPopUpMenuCommonOptions(this, app, person->myNet->getViewNet(), person->getTagProperty()->getTag(), person->isAttributeCarrierSelected());
+    person->buildPopUpMenuCommonOptions(this, app, person->myNet->getViewNet(), person->getTagProperty()->getTag(), person->isAttributeCarrierSelected(), person->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // add transform functions only in demand mode
     if (myPerson->getNet()->getViewNet()->getEditModes().isCurrentSupermodeDemand()) {
         // create menu pane for transform operations
@@ -103,7 +105,7 @@ GNEPerson::GNESelectedPersonsPopupMenu::GNESelectedPersonsPopupMenu(GNEPerson* p
     myTransformToPerson(nullptr),
     myTransformToPersonFlow(nullptr) {
     // build common options
-    person->buildPopUpMenuCommonOptions(this, app, person->myNet->getViewNet(), person->myTagProperty->getTag(), person->isAttributeCarrierSelected());
+    person->buildPopUpMenuCommonOptions(this, app, person->myNet->getViewNet(), person->myTagProperty->getTag(), person->isAttributeCarrierSelected(), person->myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // add transform functions only in demand mode
     if (person->getNet()->getViewNet()->getEditModes().isCurrentSupermodeDemand()) {
         // create menu pane for transform operations
@@ -202,7 +204,7 @@ GNEPerson::writeDemandElement(OutputDevice& device) const {
         write(device, OptionsCont::getOptions(), myTagProperty->getXMLTag(), getTypeParent()->getID());
     }
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     // write child demand elements associated to this person (Rides, Walks...)
     for (const auto& i : getChildDemandElements()) {
         i->writeDemandElement(device);
@@ -341,7 +343,7 @@ GNEPerson::drawGL(const GUIVisualizationSettings& s) const {
             const std::string file = getTypeParent()->getAttribute(SUMO_ATTR_IMGFILE);
             // push draw matrix
             GLHelper::pushMatrix();
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             drawInLayer(getType());
             // translate and rotate
             glTranslated(personPosition.x(), personPosition.y(), 0);

@@ -20,6 +20,7 @@
 /****************************************************************************/
 
 #include <gui/dialogs/GUIDialog_Feedback.h>
+#include <utils/common/StringUtils.h>
 #include <netbuild/NBFrame.h>
 #include <netedit/changes/GNEChange_EdgeType.h>
 #include <netedit/dialogs/basic/GNEQuestionBasicDialog.h>
@@ -53,7 +54,8 @@
 #include <netimport/NITypeLoader.h>
 #include <netimport/NIXMLTypesHandler.h>
 #include <netwrite/NWFrame.h>
-#include <utils/common/SystemFrame.h>
+#include <utils/sysframe/SystemFrame.h>
+#include <fxkeys.h>
 #include <utils/foxtools/MFXLinkLabel.h>
 #include <utils/foxtools/MFXMenuCheckIcon.h>
 #include <utils/gui/cursors/GUICursorSubSys.h>
@@ -126,7 +128,7 @@ FXDEFMAP(GNEApplicationWindow) GNEApplicationWindowMap[] = {
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_SHIFT_E_SAVENETEDITCONFIG,          GNEApplicationWindow::onCmdSaveNeteditConfig),
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_SHIFT_E_SAVENETEDITCONFIG,          GNEApplicationWindow::onUpdSaveNeteditConfig),
     FXMAPFUNC(SEL_COMMAND,  MID_GNE_TOOLBARFILE_SAVENETEDITCONFIG_AS,           GNEApplicationWindow::onCmdSaveNeteditConfigAs),
-    FXMAPFUNC(SEL_UPDATE,   MID_GNE_TOOLBARFILE_SAVENETEDITCONFIG_AS,           GNEApplicationWindow::onUpdNeedsNetwork),
+    FXMAPFUNC(SEL_UPDATE,   MID_GNE_TOOLBARFILE_SAVENETEDITCONFIG_AS,           GNEApplicationWindow::onUpdSaveNeteditConfigAs),
     // SumoConfig
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_M_OPENSUMOCONFIG,       GNEApplicationWindow::onCmdOpenSumoConfig),
     FXMAPFUNC(SEL_COMMAND,  MID_GNE_TOOLBARFILE_RELOAD_SUMOCONFIG,  GNEApplicationWindow::onCmdReloadSumoConfig),
@@ -134,7 +136,7 @@ FXDEFMAP(GNEApplicationWindow) GNEApplicationWindowMap[] = {
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_SHIFT_S_SAVESUMOCONFIG, GNEApplicationWindow::onCmdSaveSumoConfig),
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_SHIFT_S_SAVESUMOCONFIG, GNEApplicationWindow::onUpdSaveSumoConfig),
     FXMAPFUNC(SEL_COMMAND,  MID_GNE_TOOLBARFILE_SAVESUMOCONFIG_AS,  GNEApplicationWindow::onCmdSaveSumoConfigAs),
-    FXMAPFUNC(SEL_UPDATE,   MID_GNE_TOOLBARFILE_SAVESUMOCONFIG_AS,  GNEApplicationWindow::onUpdNeedsNetwork),
+    FXMAPFUNC(SEL_UPDATE,   MID_GNE_TOOLBARFILE_SAVESUMOCONFIG_AS,  GNEApplicationWindow::onUpdSaveSumoConfigAs),
     // TLS
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_K_OPENTLSPROGRAMS,      GNEApplicationWindow::onCmdOpenTLSPrograms),
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_K_OPENTLSPROGRAMS,      GNEApplicationWindow::onUpdNeedsNetwork),
@@ -267,6 +269,10 @@ FXDEFMAP(GNEApplicationWindow) GNEApplicationWindowMap[] = {
     FXMAPFUNC(SEL_UPDATE,  MID_GNE_NETWORKVIEWOPTIONS_CHAINEDGES,               GNEApplicationWindow::onUpdToggleViewOption),
     FXMAPFUNC(SEL_COMMAND, MID_GNE_NETWORKVIEWOPTIONS_AUTOOPPOSITEEDGES,        GNEApplicationWindow::onCmdToggleViewOption),
     FXMAPFUNC(SEL_UPDATE,  MID_GNE_NETWORKVIEWOPTIONS_AUTOOPPOSITEEDGES,        GNEApplicationWindow::onUpdToggleViewOption),
+    FXMAPFUNC(SEL_COMMAND, MID_GNE_NETWORKVIEWOPTIONS_SHOWPOLYGONSYMBOLS,       GNEApplicationWindow::onCmdToggleViewOption),
+    FXMAPFUNC(SEL_UPDATE,  MID_GNE_NETWORKVIEWOPTIONS_SHOWPOLYGONSYMBOLS,       GNEApplicationWindow::onUpdToggleViewOption),
+    FXMAPFUNC(SEL_COMMAND, MID_GNE_NETWORKVIEWOPTIONS_DRAWFILLEDWALKINGAREAS,   GNEApplicationWindow::onCmdToggleViewOption),
+    FXMAPFUNC(SEL_UPDATE,  MID_GNE_NETWORKVIEWOPTIONS_DRAWFILLEDWALKINGAREAS,   GNEApplicationWindow::onUpdToggleViewOption),
     // Demand view options
     FXMAPFUNC(SEL_COMMAND, MID_GNE_DEMANDVIEWOPTIONS_SHOWGRID,                  GNEApplicationWindow::onCmdToggleViewOption),
     FXMAPFUNC(SEL_UPDATE,  MID_GNE_DEMANDVIEWOPTIONS_SHOWGRID,                  GNEApplicationWindow::onUpdToggleViewOption),
@@ -412,12 +418,14 @@ FXDEFMAP(GNEApplicationWindow) GNEApplicationWindowMap[] = {
     FXMAPFUNC(SEL_COMMAND, MID_GNE_POSTPROCESSINGPYTHONTOOL,    GNEApplicationWindow::onCmdPostProcessingPythonTool),
     // toolbar windows
     FXMAPFUNC(SEL_COMMAND,  MID_CLEARMESSAGEWINDOW, GNEApplicationWindow::onCmdClearMsgWindow),
+    FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_SHIFT_W_TOGGLEMESSAGEWINDOW, GNEApplicationWindow::onCmdToggleMessageWindow),
     // toolbar help
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_F1_ONLINEDOCUMENTATION,  GNEApplicationWindow::onCmdHelp),
     FXMAPFUNC(SEL_COMMAND,  MID_CHANGELOG,                      GNEApplicationWindow::onCmdChangelog),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEYS,                        GNEApplicationWindow::onCmdHotkeys),
     FXMAPFUNC(SEL_COMMAND,  MID_TUTORIAL,                       GNEApplicationWindow::onCmdTutorial),
     FXMAPFUNC(SEL_COMMAND,  MID_FEEDBACK,                       GNEApplicationWindow::onCmdFeedback),
+    FXMAPFUNC(SEL_COMMAND,  MID_NEWS,                           GUIMainWindow::onCmdNews),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_F12_ABOUT,               GNEApplicationWindow::onCmdAbout),
     // alt + <number>
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_ALT_0_TOGGLEEDITOPTION,  GNEApplicationWindow::onCmdToggleEditOptions),
@@ -477,6 +485,13 @@ FXDEFMAP(GNEApplicationWindow) GNEApplicationWindowMap[] = {
     FXMAPFUNC(SEL_UPDATE,   MID_LANGUAGE_JA,    GNEApplicationWindow::onUpdChangeLanguage),
     FXMAPFUNC(SEL_COMMAND,  MID_LANGUAGE_KO,    GNEApplicationWindow::onCmdChangeLanguage),
     FXMAPFUNC(SEL_UPDATE,   MID_LANGUAGE_KO,    GNEApplicationWindow::onUpdChangeLanguage),
+    // coordinate inputs
+    FXMAPFUNC(SEL_COMMAND,  MID_GEO_COORDINATE,          GNEApplicationWindow::onCmdSetGeoCoordinate),
+    FXMAPFUNC(SEL_COMMAND,  MID_CARTESIAN_COORDINATE,    GNEApplicationWindow::onCmdSetCartesianCoordinate),
+    FXMAPFUNC(SEL_FOCUSIN,  MID_GEO_COORDINATE,          GNEApplicationWindow::onCmdFocusCoordinate),
+    FXMAPFUNC(SEL_FOCUSIN,  MID_CARTESIAN_COORDINATE,    GNEApplicationWindow::onCmdFocusCoordinate),
+    FXMAPFUNC(SEL_FOCUSOUT, MID_GEO_COORDINATE,          GNEApplicationWindow::onCmdUnfocusCoordinate),
+    FXMAPFUNC(SEL_FOCUSOUT, MID_CARTESIAN_COORDINATE,    GNEApplicationWindow::onCmdUnfocusCoordinate),
     // tools
     FXMAPFUNC(SEL_COMMAND,  MID_GNE_RUNNETGENERATE,             GNEApplicationWindow::onCmdRunNetgenerate),
     FXMAPFUNC(SEL_COMMAND,  MID_GNE_POSTPROCESSINGNETGENERATE,  GNEApplicationWindow::onCmdPostprocessingNetgenerate),
@@ -539,10 +554,14 @@ GNEApplicationWindow::GNEApplicationWindow(FXApp* app, const GNETagPropertiesDat
     GNELoadThread::setDefaultOptions(myOriginalNeteditOptions);
     // parse options
     TemplateHandler::parseTemplate(mySumoOptions, sumoTemplate);
-    TemplateHandler::parseTemplate(myNetconvertOptions, netconvertTemplate);
     TemplateHandler::parseTemplate(myOriginalSumoOptions, sumoTemplate);
     TemplateHandler::parseTemplate(myNetgenerateOptions, netgenerateTemplate);
     TemplateHandler::parseTemplate(myOriginalNetgenerateOptions, netgenerateTemplate);
+    // make certain sumo options non editable
+    mySumoOptions.setOptionEditable("configuration-file", false);
+    mySumoOptions.setOptionEditable("net-file", false);
+    mySumoOptions.setOptionEditable("route-files", false);
+    mySumoOptions.setOptionEditable("additional-files", false);
     // add extra option for automatic closing
     myNetgenerateOptions.doRegister("close-dialog-automatic", new Option_Bool(true));
     myNetgenerateOptions.addDescription("close-dialog-automatic", "report", TL("Close dialog automatically"));
@@ -577,12 +596,22 @@ GNEApplicationWindow::dependentBuild() {
     myRequireRecomputingButton->setHelpText(TL("Recomputing is needed"));
     // build geo coordinates label
     myGeoFrame = new FXHorizontalFrame(myStatusbar, GUIDesignHorizontalFrameStatusBar);
-    myGeoCoordinate = new FXLabel(myGeoFrame, TL("N/A"), nullptr, GUIDesignLabelStatusBar);
-    myGeoCoordinate->setHelpText(TL("Original coordinate (before coordinate transformation in netconvert)"));
+    myGeoCoordinate = new FXTextField(myGeoFrame, 26, this, MID_GEO_COORDINATE, FRAME_NONE | LAYOUT_CENTER_Y | TEXTFIELD_ENTER_ONLY, 0, 0, 0, GUIDesignHeight, 2, 2, 1, 1);
+    myGeoCoordinate->setHelpText(TL("Original coordinate (before coordinate transformation in netconvert). Enter 'lat, lon' or 'lat:... lon:...' to center view"));
+    myGeoCoordinate->setTipText(TL("Enter 'lat, lon' to center view"));
+    myGeoCoordinate->setBackColor(myGeoFrame->getBackColor());
+    myGeoCoordinate->setText(TL("N/A"));
+    myGeoCoordinate->disable();
+    myGeoCoordinate->setEditable(false);
     // build cartesian coordinates label
     myCartesianFrame = new FXHorizontalFrame(myStatusbar, GUIDesignHorizontalFrameStatusBar);
-    myCartesianCoordinate = new FXLabel(myCartesianFrame, TL("N/A"), nullptr, GUIDesignLabelStatusBar);
-    myCartesianCoordinate->setHelpText(TL("Network coordinate"));
+    myCartesianCoordinate = new FXTextField(myCartesianFrame, 22, this, MID_CARTESIAN_COORDINATE, FRAME_NONE | LAYOUT_CENTER_Y | TEXTFIELD_ENTER_ONLY, 0, 0, 0, GUIDesignHeight, 2, 2, 1, 1);
+    myCartesianCoordinate->setHelpText(TL("Network coordinate. Enter 'x, y' to center view"));
+    myCartesianCoordinate->setTipText(TL("Enter 'x, y' to center view"));
+    myCartesianCoordinate->setBackColor(myCartesianFrame->getBackColor());
+    myCartesianCoordinate->setText(TL("N/A"));
+    myCartesianCoordinate->disable();
+    myCartesianCoordinate->setEditable(false);
     // build test coordinates label (only if gui-testing is enabled)
     myTestFrame = new FXHorizontalFrame(myStatusbar, GUIDesignHorizontalFrameStatusBar);
     myTestCoordinate = new FXLabel(myTestFrame, TL("N/A"), nullptr, GUIDesignLabelStatusBar);
@@ -643,6 +672,7 @@ GNEApplicationWindow::create() {
             maximize();
         }
     }
+    checkNews();
 }
 
 
@@ -741,6 +771,8 @@ long
 GNEApplicationWindow::onCmdNewNetwork(FXObject*, FXSelector, void*) {
     // check if close current simulation
     if (onCmdClose(0, 0, 0) == 1) {
+        // set flag
+        myStartedWithNewNet = true;
         // create new network
         createNewNetwork();
     }
@@ -872,21 +904,31 @@ GNEApplicationWindow::onCmdOpenSumoConfig(FXObject*, FXSelector, void*) {
 
 
 long
-GNEApplicationWindow::onCmdReloadNeteditConfig(FXObject*, FXSelector, void*) {
+GNEApplicationWindow::onCmdReloadNeteditConfig(FXObject* sender, FXSelector sel, void* ptr) {
     // get existent configuration file
     const auto neteditConfigFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETEDIT_CONFIG);
+    auto& neteditOptions = OptionsCont::getOptions();
+    // get ignore flags
+    const bool ignoreAdditionals = neteditOptions.getBool("ignore.additionalelements");
+    const bool ignoreRoutes = neteditOptions.getBool("ignore.routeelements");
     // check if close current simulation
-    if (onCmdClose(0, 0, 0) == 1) {
+    if (onCmdClose(sender, sel, ptr) == 1) {
         // stop test before calling load thread
         if (myInternalTest) {
             myInternalTest->stopTests();
         }
-        auto& neteditOptions = OptionsCont::getOptions();
         // reset options
         myLoadThread->fillOptions(neteditOptions);
         myLoadThread->setDefaultOptions(neteditOptions);
-        // set netedit configuration file to load
+        // restore ignore flags
         neteditOptions.resetWritable();
+        if (ignoreAdditionals) {
+            neteditOptions.set("ignore.additionalelements", "true");
+        }
+        if (ignoreRoutes) {
+            neteditOptions.set("ignore.routeelements", "true");
+        }
+        // set netedit configuration file to load
         neteditOptions.set("netecfg-file", neteditConfigFile);
         // run load thread
         myLoadThread->loadNetworkOrConfig();
@@ -898,21 +940,31 @@ GNEApplicationWindow::onCmdReloadNeteditConfig(FXObject*, FXSelector, void*) {
 
 
 long
-GNEApplicationWindow::onCmdReloadSumoConfig(FXObject*, FXSelector, void*) {
+GNEApplicationWindow::onCmdReloadSumoConfig(FXObject* sender, FXSelector sel, void* ptr) {
     // get existent sumo config file
     const auto sumoConfigFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::SUMO_CONFIG);
+    auto& neteditOptions = OptionsCont::getOptions();
+    // get ignore flags
+    const bool ignoreAdditionals = neteditOptions.getBool("ignore.additionalelements");
+    const bool ignoreRoutes = neteditOptions.getBool("ignore.routeelements");
     // check if close current simulation
-    if (onCmdClose(0, 0, 0) == 1) {
+    if (onCmdClose(sender, sel, ptr) == 1) {
         // stop test before calling load thread
         if (myInternalTest) {
             myInternalTest->stopTests();
         }
-        auto& neteditOptions = OptionsCont::getOptions();
         // reset options
         myLoadThread->fillOptions(neteditOptions);
         myLoadThread->setDefaultOptions(neteditOptions);
-        // set configuration file to load
+        // restore ignore flags
         neteditOptions.resetWritable();
+        if (ignoreAdditionals) {
+            neteditOptions.set("ignore.additionalelements", "true");
+        }
+        if (ignoreRoutes) {
+            neteditOptions.set("ignore.routeelements", "true");
+        }
+        // set configuration file to load
         neteditOptions.set("sumocfg-file", sumoConfigFile);
         // run load thread
         myLoadThread->loadNetworkOrConfig();
@@ -1022,16 +1074,41 @@ GNEApplicationWindow::onUpdReloadEdgeTypes(FXObject* sender, FXSelector, void*) 
 
 
 long
-GNEApplicationWindow::onCmdSmartReload(FXObject*, FXSelector sel, void*) {
+GNEApplicationWindow::onCmdSmartReload(FXObject* sender, FXSelector sel, void* ptr) {
     auto& neteditOptions = OptionsCont::getOptions();
+    // get ignore flags
+    const bool ignoreAdditionals = neteditOptions.getBool("ignore.additionalelements");
+    const bool ignoreRoutes = neteditOptions.getBool("ignore.routeelements");
     // check if close current file
-    if (onCmdClose(0, sel, 0) == 1) {
+    if (onCmdClose(sender, sel, ptr) == 1) {
         // stop test before calling load thread
         if (myInternalTest) {
             myInternalTest->stopTests();
         }
         // store size, position and viewport
         storeWindowSizeAndPos();
+        // check if started with new net
+        if (myStartedWithNewNet) {
+            // preserve output file if defined in bucket
+            const auto outputFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETWORK);
+            // forget other files (e.g. demand) because they cannot be loaded into an empty network
+            myFileBucketHandler->resetDefaultFilenames();
+            // create new network
+            createNewNetwork();
+            // restore ignore flags
+            neteditOptions.resetWritable();
+            if (ignoreAdditionals) {
+                neteditOptions.set("ignore.additionalelements", "true");
+            }
+            if (ignoreRoutes) {
+                neteditOptions.set("ignore.routeelements", "true");
+            }
+            // restore output file in bucket if it was defined
+            if (!outputFile.empty()) {
+                myFileBucketHandler->setDefaultFilenameFile(FileBucket::Type::NETWORK, outputFile);
+            }
+            return 1;
+        }
         // set flag
         myAmLoading = true;
         // get files
@@ -1042,8 +1119,15 @@ GNEApplicationWindow::onCmdSmartReload(FXObject*, FXSelector sel, void*) {
         myLoadThread->fillOptions(neteditOptions);
         // set default options defined in GNELoadThread::setDefaultOptions(...)
         myLoadThread->setDefaultOptions(neteditOptions);
-        // set file to load
+        // restore ignore flags
         neteditOptions.resetWritable();
+        if (ignoreAdditionals) {
+            neteditOptions.set("ignore.additionalelements", "true");
+        }
+        if (ignoreRoutes) {
+            neteditOptions.set("ignore.routeelements", "true");
+        }
+        // set file to load
         if (neteditConfig.size() > 0) {
             // set netedit config
             myFileBucketHandler->setDefaultFilenameFile(FileBucket::Type::NETEDIT_CONFIG, neteditConfig);
@@ -1081,6 +1165,9 @@ GNEApplicationWindow::onUpdSmartReload(FXObject* sender, FXSelector, void*) {
     if (myNet == nullptr) {
         sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
         sender->handle(this, FXSEL(SEL_COMMAND, ID_SETSTRINGVALUE), &reload);
+    } else if (myStartedWithNewNet) {
+        sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
+        sender->handle(this, FXSEL(SEL_COMMAND, ID_SETSTRINGVALUE), &reload);
     } else if (myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETEDIT_CONFIG)) {
         sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
         sender->handle(this, FXSEL(SEL_COMMAND, ID_SETSTRINGVALUE), &neteditConfig);
@@ -1099,10 +1186,13 @@ GNEApplicationWindow::onUpdSmartReload(FXObject* sender, FXSelector, void*) {
 
 
 long
-GNEApplicationWindow::onCmdReloadNetwork(FXObject*, FXSelector sel, void*) {
+GNEApplicationWindow::onCmdReloadNetwork(FXObject* sender, FXSelector sel, void* ptr) {
     auto& neteditOptions = OptionsCont::getOptions();
+    // get ignore flags
+    const bool ignoreAdditionals = neteditOptions.getBool("ignore.additionalelements");
+    const bool ignoreRoutes = neteditOptions.getBool("ignore.routeelements");
     // check if close current file
-    if (onCmdClose(0, sel, 0) == 1) {
+    if (onCmdClose(sender, sel, ptr) == 1) {
         // stop test before calling load thread
         if (myInternalTest) {
             myInternalTest->stopTests();
@@ -1117,11 +1207,19 @@ GNEApplicationWindow::onCmdReloadNetwork(FXObject*, FXSelector sel, void*) {
         myLoadThread->fillOptions(neteditOptions);
         // set default options defined in GNELoadThread::setDefaultOptions(...)
         myLoadThread->setDefaultOptions(neteditOptions);
+        // restore ignore flags
+        neteditOptions.resetWritable();
+        if (ignoreAdditionals) {
+            neteditOptions.set("ignore.additionalelements", "true");
+        }
+        if (ignoreRoutes) {
+            neteditOptions.set("ignore.routeelements", "true");
+        }
         // set file to load
         myFileBucketHandler->setDefaultFilenameFile(FileBucket::Type::NETWORK, networkFile);
         // set status bar
         setStatusBarText(TLF("Reloading network file '%'", networkFile));
-        // loaad network
+        // load network
         myLoadThread->loadNetworkOrConfig();
     }
     return 1;
@@ -1134,7 +1232,7 @@ GNEApplicationWindow::onUpdReloadNetwork(FXObject* sender, FXSelector, void*) {
         sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
         sender->handle(this, FXSEL(SEL_COMMAND, ID_HIDE), nullptr);
     } else if (myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETWORK) &&
-               (myFileBucketHandler->isFilenameDefined(FileBucket::Type::SUMO_CONFIG) || myFileBucketHandler->isFilenameDefined(FileBucket::Type::SUMO_CONFIG))) {
+               (myFileBucketHandler->isFilenameDefined(FileBucket::Type::SUMO_CONFIG) || myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETEDIT_CONFIG))) {
         sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
         sender->handle(this, FXSEL(SEL_COMMAND, ID_SHOW), nullptr);
     } else {
@@ -1174,7 +1272,10 @@ GNEApplicationWindow::onCmdClose(FXObject* sender, FXSelector sel, void* ptr) {
         return 1;
     } else if (askSaveElements(sender, sel, ptr)) {
         // check if is reloading
-        const bool reloading = (FXSELID(sel) == MID_GNE_TOOLBARFILE_RELOADNETWORK) || (FXSELID(sel) == MID_HOTKEY_CTRL_R_RELOAD);
+        const bool reloading = (FXSELID(sel) == MID_GNE_TOOLBARFILE_RELOADNETWORK) ||
+                               (FXSELID(sel) == MID_HOTKEY_CTRL_R_RELOAD) ||
+                               (FXSELID(sel) == MID_GNE_TOOLBARFILE_RELOAD_NETEDITCONFIG) ||
+                               (FXSELID(sel) == MID_GNE_TOOLBARFILE_RELOAD_SUMOCONFIG);
         // close all windows
         closeAllWindows(!reloading);
         // add a separator to the log
@@ -1241,6 +1342,13 @@ GNEApplicationWindow::onUpdOpen(FXObject* sender, FXSelector, void*) {
 long
 GNEApplicationWindow::onCmdClearMsgWindow(FXObject*, FXSelector, void*) {
     myMessageWindow->clear();
+    return 1;
+}
+
+
+long
+GNEApplicationWindow::onCmdToggleMessageWindow(FXObject*, FXSelector, void*) {
+    toggleMessageWindowAndStatusBar(myMessageWindow);
     return 1;
 }
 
@@ -1348,29 +1456,42 @@ GNEApplicationWindow::handleEvent_FileLoaded(GUIEvent* e) {
         // write info
         WRITE_ERROR(failureMessage);
         setStatusBarText(failureMessage);
+        if (OptionsCont::getOptions().getBool("quit-on-fail")) {
+            closeAllWindows(true);
+            getApp()->exit(1);
+        } else {
+            myMessageWindow->unregisterMsgHandlers();
+        }
     } else {
         // report success
         std::string successMessage;
         switch (fileLoadedEvent->getType()) {
             case GNEEvent_FileLoaded::Type::NETECFG:
+                myStartedWithNewNet = false;
                 successMessage = TLF("Netedit config '%' loaded", fileLoadedEvent->getFile());
                 break;
             case GNEEvent_FileLoaded::Type::SUMOCFG:
+                myStartedWithNewNet = false;
                 successMessage = TLF("Sumo config '%' loaded", fileLoadedEvent->getFile());
                 break;
             case GNEEvent_FileLoaded::Type::NETCCFG:
+                myStartedWithNewNet = false;
                 successMessage = TLF("Netconvert config '%' loaded", fileLoadedEvent->getFile());
                 break;
             case GNEEvent_FileLoaded::Type::NETWORK:
+                myStartedWithNewNet = false;
                 successMessage = TLF("Network '%' loaded", fileLoadedEvent->getFile());
                 break;
             case GNEEvent_FileLoaded::Type::OSM:
+                myStartedWithNewNet = false;
                 successMessage = TLF("OSM Network '%' loaded", fileLoadedEvent->getFile());
                 break;
             case GNEEvent_FileLoaded::Type::CONSOLE:
+                myStartedWithNewNet = false;
                 successMessage = TLF("Network '%' loaded through console", fileLoadedEvent->getFile());
                 break;
             case GNEEvent_FileLoaded::Type::NEW:
+                myStartedWithNewNet = true;
                 successMessage = TL("New network successfully created");
                 break;
             default:
@@ -1395,7 +1516,7 @@ GNEApplicationWindow::handleEvent_FileLoaded(GUIEvent* e) {
         myViewNet = dynamic_cast<GNEViewNet*>(viewParent->getView());
         // set settings in view
         if (viewParent->getView() && (fileLoadedEvent->getSettingsFile().size() > 0)) {
-            GUISettingsHandler settings(fileLoadedEvent->getSettingsFile(), true, true);
+            GUISettingsHandler settings(getApp(), fileLoadedEvent->getSettingsFile(), true, true);
             settings.addSettings(viewParent->getView());
             viewParent->getView()->addDecals(settings.getDecals());
             settings.applyViewport(viewParent->getView());
@@ -1417,6 +1538,11 @@ GNEApplicationWindow::handleEvent_FileLoaded(GUIEvent* e) {
         loadDemandElements("Loading");
         loadDataElements("Loading");
         loadMeanDataElements("Loading");
+        // update checkboxes in edit menu to reflect loaded elements
+        myEditMenuCommands.loadAdditionalsInSUMOGUI->setCheck(
+            !OptionsCont::getOptions().getBool("ignore.additionalelements") ? TRUE : FALSE);
+        myEditMenuCommands.loadDemandInSUMOGUI->setCheck(
+            !OptionsCont::getOptions().getBool("ignore.routeelements") ? TRUE : FALSE);
         // load selection
         if (!OptionsCont::getOptions().isDefault("selection-file")) {
             myViewNet->getViewParent()->getSelectorFrame()->getSelectionOperationModul()->loadFromFile(OptionsCont::getOptions().getString("selection-file"));
@@ -1634,6 +1760,24 @@ GNEApplicationWindow::getViewNet() {
 }
 
 
+MFXCheckableButton*
+GNEApplicationWindow::getShowToolTipsMenu() const {
+    if (myViewNet && myViewNet->getViewParent()) {
+        return myViewNet->getViewParent()->getShowToolTipsMenu();
+    }
+    return nullptr;
+}
+
+
+MFXCheckableButton*
+GNEApplicationWindow::getShowToolTipsView() const {
+    if (myViewNet && myViewNet->getViewParent()) {
+        return myViewNet->getViewParent()->getShowToolTipsView();
+    }
+    return nullptr;
+}
+
+
 GNEApplicationWindowHelper::ToolbarsGrip&
 GNEApplicationWindow::getToolbarsGrip() {
     return myToolbarsGrip;
@@ -1710,7 +1854,11 @@ GNEApplicationWindow::closeAllWindows(const bool resetFilenames) {
     myTrackerLock.unlock();
     // remove coordinate information
     myGeoCoordinate->setText(TL("N/A"));
+    myGeoCoordinate->disable();
+    myGeoCoordinate->setEditable(false);
     myCartesianCoordinate->setText(TL("N/A"));
+    myCartesianCoordinate->disable();
+    myCartesianCoordinate->setEditable(false);
     myTestCoordinate->setText(TL("N/A"));
     myTestFrame->hide();
     myMessageWindow->unregisterMsgHandlers();
@@ -1727,11 +1875,13 @@ void
 GNEApplicationWindow::loadOptionOnStartup() {
     auto& neteditOptions = OptionsCont::getOptions();
     if (neteditOptions.getBool("new")) {
+        // set flag
+        myStartedWithNewNet = true;
         // save output file
         const auto outputFile = neteditOptions.getString("output-file");
         // create new network reset all options
         createNewNetwork();
-        // check if define network file using this ouput file
+        // check if define network file using this output file
         if (!outputFile.empty()) {
             myFileBucketHandler->setDefaultFilenameFile(FileBucket::Type::NETWORK, outputFile);
         }
@@ -2206,9 +2356,10 @@ long
 GNEApplicationWindow::onCmdOpenSUMOGUI(FXObject* obj, FXSelector sel, void* ptr) {
     // input parameters
     std::string inputParameters;
-    // if we have only a network, then load directly without creating a SumoConfig
-    if ((myNet->getAttributeCarriers()->getNumberOfAdditionals() == 0 && myNet->getAttributeCarriers()->getNumberOfDemandElements() == 0) ||
-            ((myEditMenuCommands.loadAdditionalsInSUMOGUI->getCheck() == FALSE) && (myEditMenuCommands.loadDemandInSUMOGUI->getCheck() == FALSE))) {
+    // if we have only a network and no SumoConfig defined, then load directly without creating a SumoConfig
+    if (!myFileBucketHandler->isFilenameDefined(FileBucket::Type::SUMO_CONFIG) &&
+            ((myNet->getAttributeCarriers()->getNumberOfAdditionals() == 0 && myNet->getAttributeCarriers()->getNumberOfDemandElements() == 0) ||
+             ((myEditMenuCommands.loadAdditionalsInSUMOGUI->getCheck() == FALSE) && (myEditMenuCommands.loadDemandInSUMOGUI->getCheck() == FALSE)))) {
         // force save network
         if (onCmdSaveNetwork(obj, sel, ptr) == 0) {
             // network wasn't saved, then stop
@@ -2224,6 +2375,13 @@ GNEApplicationWindow::onCmdOpenSUMOGUI(FXObject* obj, FXSelector sel, void* ptr)
             return 0;
         }
         inputParameters = " --registry-viewport -c \"" + myFileBucketHandler->getDefaultFilename(FileBucket::Type::SUMO_CONFIG) + "\"";
+        // check if ignore additional or demand elements
+        if (myEditMenuCommands.loadAdditionalsInSUMOGUI->getCheck() == FALSE) {
+            inputParameters += " --ignore.additionalelements";
+        }
+        if (myEditMenuCommands.loadDemandInSUMOGUI->getCheck() == FALSE) {
+            inputParameters += " --ignore.routeelements";
+        }
         // write info
         WRITE_MESSAGE(TLF("Loading sumo config '%' in SUMO-GUI.", myFileBucketHandler->getDefaultFilename(FileBucket::Type::SUMO_CONFIG)));
     }
@@ -2601,6 +2759,7 @@ GNEApplicationWindow::onCmdOpenOptionsDialog(FXObject*, FXSelector, void*) {
             myNet->getSavingStatus()->requireSaveNeteditConfig();
             // aditionally, check if network requires saving
             if (neteditOptionsDialog.requireSaveNetwork()) {
+                myNet->getSavingStatus()->requireSaveNetwork();
                 myNet->requireRecompute();
             }
         }
@@ -3043,6 +3202,10 @@ GNEApplicationWindow::onCmdToggleViewOption(FXObject* sender, FXSelector sel, vo
                 return myViewNet->onCmdToggleChainEdges(sender, sel, ptr);
             case MID_GNE_NETWORKVIEWOPTIONS_AUTOOPPOSITEEDGES:
                 return myViewNet->onCmdToggleAutoOppositeEdge(sender, sel, ptr);
+            case MID_GNE_NETWORKVIEWOPTIONS_SHOWPOLYGONSYMBOLS:
+                return myViewNet->onCmdToggleShowPolygonSymbols(sender, sel, ptr);
+            case MID_GNE_NETWORKVIEWOPTIONS_DRAWFILLEDWALKINGAREAS:
+                return myViewNet->onCmdToggleDrawFilledWalkingAreas(sender, sel, ptr);
             // Demand
             case MID_GNE_DEMANDVIEWOPTIONS_SHOWGRID:
                 return myViewNet->onCmdToggleShowGrid(sender, sel, ptr);
@@ -3208,6 +3371,20 @@ GNEApplicationWindow::onUpdToggleViewOption(FXObject* sender, FXSelector sel, vo
                 break;
             case MID_GNE_NETWORKVIEWOPTIONS_AUTOOPPOSITEEDGES:
                 if (myViewNet->getNetworkViewOptions().menuCheckAutoOppositeEdge->amChecked()) {
+                    menuCheck->setCheck(TRUE);
+                } else {
+                    menuCheck->setCheck(FALSE);
+                }
+                break;
+            case MID_GNE_NETWORKVIEWOPTIONS_SHOWPOLYGONSYMBOLS:
+                if (myViewNet->getNetworkViewOptions().menuCheckShowPolygonSymbols->amChecked()) {
+                    menuCheck->setCheck(TRUE);
+                } else {
+                    menuCheck->setCheck(FALSE);
+                }
+                break;
+            case MID_GNE_NETWORKVIEWOPTIONS_DRAWFILLEDWALKINGAREAS:
+                if (myViewNet->getNetworkViewOptions().menuCheckDrawFilledWalkingAreas->amChecked()) {
                     menuCheck->setCheck(TRUE);
                 } else {
                     menuCheck->setCheck(FALSE);
@@ -3433,6 +3610,8 @@ GNEApplicationWindow::onCmdSaveNetwork(FXObject* sender, FXSelector sel, void* p
             // After saving a net successfully, add it into Recent Nets list.
             myMenuBarFile.myRecentNetworks.appendFile(myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETWORK).c_str());
             myMessageWindow->addSeparator();
+            // the network exists now as file, so reload must load it (and its configs) instead of creating a new one
+            myStartedWithNewNet = false;
         } else {
             PROGRESS_FAILED_MESSAGE();
             WRITE_ERROR(TLF("Could not save network in '%'.", myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETWORK)));
@@ -3483,7 +3662,7 @@ GNEApplicationWindow::onCmdSavePlainXML(FXObject* sender, FXSelector sel, void* 
             // we use the prefix instead the netconvert config
             const auto& plainXMLPrefix = myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETCONVERT_PREFIX);
             // save plain xml
-            myNet->savePlain(plainXMLPrefix, myNetconvertOptions);
+            myNet->savePlain(plainXMLPrefix, OptionsCont::getOptions());
             // write info
             WRITE_MESSAGE(TLF("Plain XML saved with prefix '%'.", plainXMLPrefix));
         } catch (IOError& e) {
@@ -3579,7 +3758,7 @@ GNEApplicationWindow::onCmdSaveNeteditConfig(FXObject* sender, FXSelector sel, v
         // get netedit config file
         auto neteditConfigFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETEDIT_CONFIG);
         // configuration
-        std::ofstream out(XMLSubSys::transcodeToLocal(neteditConfigFile));
+        std::ofstream out(StringUtils::transcodeLocal(neteditConfigFile, true));
         if (out.good()) {
             const auto& neteditOptions = OptionsCont::getOptions();
             // write netedit config
@@ -3594,7 +3773,7 @@ GNEApplicationWindow::onCmdSaveNeteditConfig(FXObject* sender, FXSelector sel, v
             if (myFileBucketHandler->isFilenameDefined(FileBucket::Type::SUMO_CONFIG)) {
                 // get SumoConfig file
                 const auto sumoConfigFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::SUMO_CONFIG);
-                std::ofstream sumoCfg(XMLSubSys::transcodeToLocal(sumoConfigFile));
+                std::ofstream sumoCfg(StringUtils::transcodeLocal(sumoConfigFile, true));
                 if (sumoCfg.good()) {
                     // before saving sumo config, check if force enable option junction-taz
                     if (myNet->getAttributeCarriers()->requireJunctionTazOption()) {
@@ -3648,6 +3827,9 @@ GNEApplicationWindow::onUpdSaveNeteditConfig(FXObject* sender, FXSelector, void*
     // check if enable or disable save netedit config button
     if (myNet == nullptr) {
         sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
+    } else if (myNet->getAttributeCarriers()->getEdges().size() == 0) {
+        // a config requires at least ONE edge
+        sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
     } else if (!myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETEDIT_CONFIG)) {
         sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
     } else if (!myNet->getSavingStatus()->isNeteditConfigSaved()) {
@@ -3669,11 +3851,21 @@ GNEApplicationWindow::onUpdSaveNeteditConfig(FXObject* sender, FXSelector, void*
 
 
 long
-GNEApplicationWindow::onCmdSaveSumoConfig(FXObject* sender, FXSelector sel, void* ptr) {
-    // first check if netedit config is already saved
-    if (myNet->getSavingStatus()->isSumoConfigSaved()) {
-        return 1;
+GNEApplicationWindow::onUpdSaveNeteditConfigAs(FXObject* sender, FXSelector, void*) {
+    // check if enable or disable save netedit config button
+    if (myNet == nullptr) {
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
+    } else if (myNet->getAttributeCarriers()->getEdges().size() == 0) {
+        // a config requires at least ONE edge
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
+    } else {
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
     }
+}
+
+
+long
+GNEApplicationWindow::onCmdSaveSumoConfig(FXObject* sender, FXSelector sel, void* ptr) {
     // obtain netedit option container
     auto& neteditOptions = OptionsCont::getOptions();
     // reset containers
@@ -3707,7 +3899,7 @@ GNEApplicationWindow::onCmdSaveSumoConfig(FXObject* sender, FXSelector sel, void
         // get SumoConfig file
         const auto sumoConfigFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::SUMO_CONFIG);
         // confinguration
-        std::ofstream out(XMLSubSys::transcodeToLocal(sumoConfigFile));
+        std::ofstream out(StringUtils::transcodeLocal(sumoConfigFile, true));
         if (out.good()) {
             // before saving sumo config, check if force enable option junction-taz
             if (myNet->getAttributeCarriers()->requireJunctionTazOption()) {
@@ -3724,7 +3916,7 @@ GNEApplicationWindow::onCmdSaveSumoConfig(FXObject* sender, FXSelector sel, void
                 // get netedit config file
                 auto neteditConfigFile = myFileBucketHandler->getDefaultFilename(FileBucket::Type::NETEDIT_CONFIG);
                 // configuration
-                std::ofstream neteditCfg(XMLSubSys::transcodeToLocal(neteditConfigFile));
+                std::ofstream neteditCfg(StringUtils::transcodeLocal(neteditConfigFile, true));
                 if (neteditCfg.good()) {
                     // write netedit config
                     neteditOptions.writeConfiguration(neteditCfg, true, false, false, myFileBucketHandler->getDefaultFolder(FileBucket::Type::NETEDIT_CONFIG), true);
@@ -3768,6 +3960,7 @@ GNEApplicationWindow::onCmdSaveSumoConfigAs(FXObject* sender, FXSelector sel, vo
         if (myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETEDIT_CONFIG)) {
             return onCmdSaveNeteditConfig(sender, sel, ptr);
         } else {
+            myNet->getSavingStatus()->requireSaveSumoConfig();
             return onCmdSaveSumoConfig(sender, sel, ptr);
         }
     } else {
@@ -3780,6 +3973,9 @@ long
 GNEApplicationWindow::onUpdSaveSumoConfig(FXObject* sender, FXSelector, void*) {
     if (myNet == nullptr) {
         return sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
+    } else if (myNet->getAttributeCarriers()->getEdges().size() == 0) {
+        // a config requires at least ONE edge
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
     } else if (!myFileBucketHandler->isFilenameDefined(FileBucket::Type::SUMO_CONFIG)) {
         return sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
     } else if (!myNet->getSavingStatus()->isSumoConfigSaved()) {
@@ -3789,6 +3985,18 @@ GNEApplicationWindow::onUpdSaveSumoConfig(FXObject* sender, FXSelector, void*) {
     }
 }
 
+
+long
+GNEApplicationWindow::onUpdSaveSumoConfigAs(FXObject* sender, FXSelector, void*) {
+    if (myNet == nullptr) {
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
+    } else if (myNet->getAttributeCarriers()->getEdges().size() == 0) {
+        // a config requires at least ONE edge
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_DISABLE), nullptr);
+    } else {
+        return sender->handle(this, FXSEL(SEL_COMMAND, ID_ENABLE), nullptr);
+    }
+}
 
 long
 GNEApplicationWindow::onCmdSaveTLSPrograms(FXObject* obj, FXSelector sel, void* ptr) {
@@ -3946,9 +4154,15 @@ GNEApplicationWindow::onCmdOpenAdditionalElements(FXObject*, FXSelector, void*) 
         } else {
             // write info
             WRITE_MESSAGE(TLF("Loading of additional file '%' successfully.", bucket->getFilename()));
+            // check if file is meanData
+            const bool isMeanData = checkMeanDataFileBucket(additionalFileDialog.getFilename(), bucket, generalHandler);
             // enable save if there is errors loading additionals
-            if (previouslySaved && !generalHandler.isErrorCreatingElement()) {
-                myNet->getSavingStatus()->additionalsSaved();
+            if (!generalHandler.isErrorCreatingElement()) {
+                if (isMeanData) {
+                    myNet->getSavingStatus()->meanDatasSaved();
+                } else if (previouslySaved) {
+                    myNet->getSavingStatus()->additionalsSaved();
+                }
             }
         }
         // end undoList operation
@@ -4351,6 +4565,10 @@ GNEApplicationWindow::onCmdOpenDataElements(FXObject*, FXSelector, void*) {
         if (!myAllowUndoRedoLoading) {
             myUndoList->clear();
         }
+        // refresh the current frame (e.g. the dataSet list of the data frames)
+        if (myViewNet->getViewParent()->getCurrentShownFrame()) {
+            myViewNet->getViewParent()->getCurrentShownFrame()->updateFrameAfterUndoRedo();
+        }
         update();
     }
     return 1;
@@ -4378,6 +4596,10 @@ GNEApplicationWindow::onCmdReloadDataElements(FXObject*, FXSelector, void*) {
     // check if clear undoList
     if (!myAllowUndoRedoLoading) {
         myUndoList->clear();
+    }
+    // refresh the current frame (e.g. the dataSet list of the data frames)
+    if (myViewNet->getViewParent()->getCurrentShownFrame()) {
+        myViewNet->getViewParent()->getCurrentShownFrame()->updateFrameAfterUndoRedo();
     }
     update();
     return 1;
@@ -4873,10 +5095,38 @@ GNEApplicationWindow::getNetgenerateOptions() {
 }
 
 
+bool
+GNEApplicationWindow::checkMeanDataFileBucket(const std::string& file, FileBucket* bucket, const GNEGeneralHandler& generalHandler) {
+    if (generalHandler.isMeanDataFile() && !generalHandler.isAdditionalFile()) {
+        auto meanDataBucket = myFileBucketHandler->getBucket(FileBucket::Type::MEANDATA, file, true);
+        for (const auto& meanDataTag : myNet->getAttributeCarriers()->getMeanDatas()) {
+            for (const auto& meanDataPair : meanDataTag.second) {
+                if (meanDataPair.second->getFileBucket() == bucket) {
+                    bucket->removeElement(false);
+                    meanDataPair.second->setFileBucket(meanDataBucket);
+                    meanDataBucket->addElement(false);
+                }
+            }
+        }
+        if (bucket->isDefaultBucket()) {
+            bucket->setFilename("");
+        }
+        myFileBucketHandler->removeEmptyBuckets();
+        myFileBucketHandler->updateOptions();
+        return true;
+    }
+    return false;
+}
+
+
 void
 GNEApplicationWindow::loadAdditionalElements(const std::string operation) {
     // get netedit option container
     auto& neteditOptions = OptionsCont::getOptions();
+    // check if ignore loading of additional files
+    if ((operation == "Loading") && neteditOptions.getBool("ignore.additionalelements")) {
+        return;
+    }
     // get additional files (don't use reference because it's modified during loading)
     const StringVector additionalFiles = neteditOptions.getStringVector("additional-files");
     // check if we have additionals to load
@@ -4885,8 +5135,11 @@ GNEApplicationWindow::loadAdditionalElements(const std::string operation) {
         XMLSubSys::setValidation("never", "auto", "auto");
         // begin undolist
         myUndoList->begin(Supermode::NETWORK, GUIIcon::SUPERMODENETWORK, TLF("% additional elements from '%'", operation, toString(additionalFiles)));
-        // use this flag for mark all elements as saved after loading, if it was sucessfully
-        bool setSaved = additionalFiles.size() == 1;
+        // count actual files
+        int numAdditionalFiles = 0;
+        int numMeanDataFiles = 0;
+        bool additionalErrors = false;
+        bool meanDataErrors = false;
         // iterate over every additional file
         for (const auto& file : additionalFiles) {
             // check if ignore missing inputs
@@ -4901,18 +5154,35 @@ GNEApplicationWindow::loadAdditionalElements(const std::string operation) {
                     generalHandler.forceOverwriteElements();
                 }
                 // Run parser
-                if (!generalHandler.parse()) {
+                const bool parsed = generalHandler.parse();
+                if (!parsed) {
                     WRITE_ERROR(TLF("% of '%' failed.", operation, file));
+                    additionalErrors = true;
+                    meanDataErrors = true;
+                } else if (generalHandler.isErrorCreatingElement()) {
+                    if (generalHandler.isErrorCreatingAdditional() || generalHandler.isAdditionalFile()) {
+                        additionalErrors = true;
+                    }
+                    if (generalHandler.isErrorCreatingMeanData() || generalHandler.isMeanDataFile()) {
+                        meanDataErrors = true;
+                    }
                 }
-                setSaved &= !generalHandler.isErrorCreatingElement();
+                if (checkMeanDataFileBucket(file, bucket, generalHandler)) {
+                    numMeanDataFiles++;
+                } else if (generalHandler.isAdditionalFile()) {
+                    numAdditionalFiles++;
+                }
             }
         }
         // end undo list
         myUndoList->end();
         // disable validation for additionals
         XMLSubSys::setValidation("auto", "auto", "auto");
-        if (setSaved) {
+        if (!additionalErrors && (numAdditionalFiles <= 1)) {
             myNet->getSavingStatus()->additionalsSaved();
+        }
+        if (!meanDataErrors && (numMeanDataFiles <= 1) && (myNet->getAttributeCarriers()->getNumberOfMeanDatas() > 0)) {
+            myNet->getSavingStatus()->meanDatasSaved();
         }
         // check if clear undoList
         if (!myAllowUndoRedoLoading) {
@@ -4926,6 +5196,10 @@ void
 GNEApplicationWindow::loadDemandElements(const std::string operation) {
     // get netedit option container
     auto& neteditOptions = OptionsCont::getOptions();
+    // check if ignore loading of demand files
+    if ((operation == "Loading") && neteditOptions.getBool("ignore.routeelements")) {
+        return;
+    }
     // get demand files (don't use reference because it's modified during loading)
     const StringVector demandFiles = neteditOptions.getStringVector("route-files");
     // check if we have demand files to load
@@ -5036,9 +5310,13 @@ GNEApplicationWindow::loadMeanDataElements(const std::string operation) {
         for (const auto& file : meanDataFiles) {
             // check if ignore missing inputs
             if (FileHelpers::isReadable(file) || !neteditOptions.getBool("ignore-missing-inputs")) {
-                WRITE_MESSAGE(TLF("% meanData elements from '%'.", operation, file));
                 // get (or create) bucket for this new file
                 auto bucket = myFileBucketHandler->getBucket(FileBucket::Type::MEANDATA, file, true);
+                // check if already loaded in this operation
+                if ((operation == "Loading") && (bucket->getNumElements() > 0)) {
+                    continue;
+                }
+                WRITE_MESSAGE(TLF("% meanData elements from '%'.", operation, file));
                 // declare general handler
                 GNEGeneralHandler generalHandler(myNet, bucket, myAllowUndoRedoLoading ? myAllowUndoRedo : false);
                 // check if force overwritte
@@ -5085,7 +5363,7 @@ GNEApplicationWindow::loadTrafficLights(const std::string operation) {
             myUndoList->end();
             update();
         }
-        // requiere save network
+        // require save network
         myNet->requireRecompute();
         // if defined, require save netedit config
         if (myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETEDIT_CONFIG)) {
@@ -5125,7 +5403,7 @@ GNEApplicationWindow::loadEdgeTypes(const std::string operation) {
         myViewNet->getUndoList()->end();
         // refresh edge type selector
         myViewNet->getViewParent()->getCreateEdgeFrame()->getEdgeTypeSelector()->refreshEdgeTypeSelector();
-        // requiere save network
+        // require save network
         myNet->requireRecompute();
         // if defined, require save netedit config
         if (myFileBucketHandler->isFilenameDefined(FileBucket::Type::NETEDIT_CONFIG)) {
@@ -5180,6 +5458,23 @@ GNEApplicationWindow::GNEApplicationWindow() :
 
 long
 GNEApplicationWindow::onKeyPress(FXObject* o, FXSelector sel, void* eventData) {
+    FXEvent* e = (FXEvent*) eventData;
+    if (e && e->code == KEY_Escape) {
+        if (myGeoCoordinate && myGeoCoordinate->hasFocus()) {
+            myGeoCoordinate->killFocus();
+            if (getActiveView()) {
+                getActiveView()->updatePositionInformationLabel();
+            }
+            return 1;
+        }
+        if (myCartesianCoordinate && myCartesianCoordinate->hasFocus()) {
+            myCartesianCoordinate->killFocus();
+            if (getActiveView()) {
+                getActiveView()->updatePositionInformationLabel();
+            }
+            return 1;
+        }
+    }
     const long handled = FXMainWindow::onKeyPress(o, sel, eventData);
     if (handled == 0 && myMDIClient->numChildren() > 0) {
         GNEViewParent* w = dynamic_cast<GNEViewParent*>(myMDIClient->getActiveChild());

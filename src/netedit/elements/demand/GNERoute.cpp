@@ -18,6 +18,8 @@
 // A class for visualizing routes in Netedit
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/changes/GNEChange_DemandElement.h>
 #include <netedit/frames/demand/GNEVehicleFrame.h>
@@ -173,7 +175,7 @@ GNERoute::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
     // build common options
-    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected);
+    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // show option to open demand element dialog
     if (myTagProperty->hasDialog()) {
         GUIDesigns::buildFXMenuCommand(ret, "Open " + getTagStr() + " Dialog", getACIcon(), &parent, MID_OPEN_ADDITIONAL_DIALOG);
@@ -229,7 +231,7 @@ GNERoute::writeDemandElement(OutputDevice& device) const {
         }
     }
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     // close tag
     device.closeTag();
 }
@@ -750,7 +752,7 @@ GNERoute::drawRoutePartialLane(const GUIVisualizationSettings& s, const GUIVisua
     const double routeWidth = (myTagProperty->getTag() == GNE_TAG_ROUTE_EMBEDDED) ? s.widthSettings.embeddedRouteWidth : s.widthSettings.routeWidth;
     // push layer matrix
     GLHelper::pushMatrix();
-    // Start with the drawing of the area traslating matrix to origin
+    // Start with the drawing of the area translating matrix to origin
     glTranslated(0, 0, getType() + offsetFront);
     // Set color
     if (drawUsingSelectColor()) {
@@ -790,7 +792,7 @@ GNERoute::drawRoutePartialJunction(const GUIVisualizationSettings& s, const GUIV
     const double routeWidth = (myTagProperty->getTag() == GNE_TAG_ROUTE_EMBEDDED) ? s.widthSettings.embeddedRouteWidth : s.widthSettings.routeWidth;
     // Add a draw matrix
     GLHelper::pushMatrix();
-    // Start with the drawing of the area traslating matrix to origin
+    // Start with the drawing of the area translating matrix to origin
     glTranslated(0, 0, getType() + offsetFront);
     // Set color of the base
     if (drawUsingSelectColor()) {

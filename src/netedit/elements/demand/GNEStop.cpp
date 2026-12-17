@@ -354,7 +354,7 @@ GNEStop::drawGL(const GUIVisualizationSettings& s) const {
             GLHelper::pushMatrix();
             // set Color
             GLHelper::setColor(color);
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             drawInLayer(getType());
             // draw depending if is over lane or over stoppingP
             if (getParentLanes().size() > 0) {
@@ -737,7 +737,7 @@ GNEStop::isValid(SumoXMLAttr key, const std::string& value) {
             } else {
                 const std::vector<std::string> expectedValues = parse<std::vector<std::string> >(value);
                 for (const auto& expectedValue : expectedValues) {
-                    if (!SUMOXMLDefinitions::isValidVehicleID(expectedValue)) {
+                    if (!StringUtils::isValidVehicleID(expectedValue)) {
                         return false;
                     }
                 }
@@ -747,12 +747,12 @@ GNEStop::isValid(SumoXMLAttr key, const std::string& value) {
             if (value.empty()) {
                 return false;
             } else {
-                return SUMOXMLDefinitions::isValidVehicleID(value);
+                return StringUtils::isValidVehicleID(value);
             }
         case SUMO_ATTR_PERMITTED: {
             const std::vector<std::string> expectedValues = parse<std::vector<std::string> >(value);
             for (const auto& expectedValue : expectedValues) {
-                if (!SUMOXMLDefinitions::isValidVehicleID(expectedValue)) {
+                if (!StringUtils::isValidVehicleID(expectedValue)) {
                     return false;
                 }
             }
@@ -774,7 +774,7 @@ GNEStop::isValid(SumoXMLAttr key, const std::string& value) {
         case SUMO_ATTR_ACTTYPE:
             return true;
         case SUMO_ATTR_TRIP_ID:
-            return SUMOXMLDefinitions::isValidVehicleID(value);
+            return StringUtils::isValidVehicleID(value);
         case SUMO_ATTR_LINE:
             return true;
         case SUMO_ATTR_ONDEMAND:
@@ -816,7 +816,7 @@ GNEStop::isValid(SumoXMLAttr key, const std::string& value) {
             if (value.empty()) {
                 return true;
             } else {
-                return SUMOXMLDefinitions::isValidVehicleID(value);
+                return StringUtils::isValidVehicleID(value);
             }
         //
         case GNE_ATTR_PARENT:
@@ -1320,7 +1320,7 @@ GNEStop::drawGeometryPoints(const GUIVisualizationSettings& s, const GUIVisualiz
             GLHelper::pushMatrix();
             glTranslated(myDemandElementGeometry.getShape().front().x(), myDemandElementGeometry.getShape().front().y(), 0.1);
             // draw geometry point
-            GLHelper::drawFilledCircleDetailled(d, s.neteditSizeSettings.additionalGeometryPointRadius);
+            GLHelper::drawFilledCircleDetailed(d, s.neteditSizeSettings.additionalGeometryPointRadius);
             // pop geometry point matrix
             GLHelper::popMatrix();
         }
@@ -1329,7 +1329,7 @@ GNEStop::drawGeometryPoints(const GUIVisualizationSettings& s, const GUIVisualiz
             GLHelper::pushMatrix();
             glTranslated(myDemandElementGeometry.getShape().back().x(), myDemandElementGeometry.getShape().back().y(), 0.1);
             // draw geometry point
-            GLHelper::drawFilledCircleDetailled(d, s.neteditSizeSettings.additionalGeometryPointRadius);
+            GLHelper::drawFilledCircleDetailed(d, s.neteditSizeSettings.additionalGeometryPointRadius);
             // pop geometry point matrix
             GLHelper::popMatrix();
         }

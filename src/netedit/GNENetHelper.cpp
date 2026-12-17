@@ -462,7 +462,7 @@ GNENetHelper::AttributeCarriers::getSelectedJunctions() const {
 
 
 GNEJunction*
-GNENetHelper::AttributeCarriers::registerJunction(GNEJunction* junction) {
+GNENetHelper::AttributeCarriers::registerJunction(GNEJunction* junction, bool afterVolatile) {
     // increase reference
     junction->incRef("GNENet::registerJunction");
     junction->setResponsible(false);
@@ -473,7 +473,11 @@ GNENetHelper::AttributeCarriers::registerJunction(GNEJunction* junction) {
     // add edge into grid
     myNet->addGLObjectIntoGrid(junction);
     // update geometry
-    junction->updateGeometry();
+    if (afterVolatile) {
+        junction->updateGeometryAfterNetbuild(false);
+    } else {
+        junction->updateGeometry();
+    }
     // add z in net boundary
     myNet->addZValueInBoundary(junction->getNBNode()->getPosition().z());
     return junction;
@@ -1904,8 +1908,10 @@ GNENetHelper::AttributeCarriers::getNumberOfSelectedStops() const {
     int counter = 0;
     // iterate over routes
     for (const auto& route : myDemandElements.at(SUMO_TAG_ROUTE)) {
-        if (route.second->isAttributeCarrierSelected()) {
-            counter++;
+        for (const auto& stop : route.second->getChildDemandElements()) {
+            if (stop->getTagProperty()->isVehicleStop() && stop->isAttributeCarrierSelected()) {
+                counter++;
+            }
         }
     }
     // vehicles
@@ -1922,6 +1928,11 @@ GNENetHelper::AttributeCarriers::getNumberOfSelectedStops() const {
                 counter++;
             }
         }
+        for (const auto& stop : vehicle.second->getChildDemandElements()) {
+            if (stop->getTagProperty()->isVehicleStop() && stop->isAttributeCarrierSelected()) {
+                counter++;
+            }
+        }
     }
     for (const auto& flow : myDemandElements.at(SUMO_TAG_FLOW)) {
         for (const auto& stop : flow.second->getChildDemandElements()) {
@@ -1932,6 +1943,11 @@ GNENetHelper::AttributeCarriers::getNumberOfSelectedStops() const {
     }
     for (const auto& flow : myDemandElements.at(GNE_TAG_FLOW_WITHROUTE)) {
         for (const auto& stop : flow.second->getChildDemandElements().front()->getChildDemandElements()) {
+            if (stop->getTagProperty()->isVehicleStop() && stop->isAttributeCarrierSelected()) {
+                counter++;
+            }
+        }
+        for (const auto& stop : flow.second->getChildDemandElements()) {
             if (stop->getTagProperty()->isVehicleStop() && stop->isAttributeCarrierSelected()) {
                 counter++;
             }
@@ -2359,7 +2375,7 @@ GNENetHelper::AttributeCarriers::generateMeanDataID(SumoXMLTag tag) const {
 void
 GNENetHelper::AttributeCarriers::insertJunction(GNEJunction* junction) {
     myNet->getNetBuilder()->getNodeCont().insert(junction->getNBNode());
-    registerJunction(junction);
+    registerJunction(junction, false);
 }
 
 
@@ -3373,7 +3389,7 @@ GNENetHelper::SavingStatus::isNeteditConfigSaved() const {
 void
 GNENetHelper::SavingStatus::requireSaveNetwork() {
     myNetworkSaved = false;
-    // implies requiere save netedit config and sumo config
+    // implies require save netedit config and sumo config
     myNeteditConfigSaved = false;
     mySumoConfigSaved = false;
 }
@@ -3430,7 +3446,7 @@ GNENetHelper::SavingStatus::isEdgeTypeSaved() const {
 void
 GNENetHelper::SavingStatus::requireSaveAdditionals() {
     myAdditionalSaved = false;
-    // implies requiere save netedit config and sumo config
+    // implies require save netedit config and sumo config
     myNeteditConfigSaved = false;
     mySumoConfigSaved = false;
 }
@@ -3451,7 +3467,7 @@ GNENetHelper::SavingStatus::isAdditionalsSaved() const {
 void
 GNENetHelper::SavingStatus::requireSaveDemandElements() {
     myDemandElementSaved = false;
-    // implies requiere save netedit config and sumo config
+    // implies require save netedit config and sumo config
     myNeteditConfigSaved = false;
     mySumoConfigSaved = false;
 }
@@ -3472,7 +3488,7 @@ GNENetHelper::SavingStatus::isDemandElementsSaved() const {
 void
 GNENetHelper::SavingStatus::requireSaveDataElements() {
     myDataElementSaved = false;
-    // implies requiere save netedit config and sumo config
+    // implies require save netedit config and sumo config
     myNeteditConfigSaved = false;
     mySumoConfigSaved = false;
 }
@@ -3493,7 +3509,7 @@ GNENetHelper::SavingStatus::isDataElementsSaved() const {
 void
 GNENetHelper::SavingStatus::requireSaveMeanDatas() {
     myMeanDataElementSaved = false;
-    // implies requiere save netedit config and sumo config
+    // implies require save netedit config and sumo config
     myNeteditConfigSaved = false;
     mySumoConfigSaved = false;
 }

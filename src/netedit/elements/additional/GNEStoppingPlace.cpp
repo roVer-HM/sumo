@@ -34,6 +34,10 @@
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEStoppingPlace::GNEStoppingPlace(GNENet* net, SumoXMLTag tag) :
     GNEAdditional(net, tag),
     myMoveElementLaneDouble(new GNEMoveElementLaneDouble(this, SUMO_ATTR_STARTPOS, myStartPosOverLane,
@@ -57,6 +61,9 @@ GNEStoppingPlace::GNEStoppingPlace(const std::string& id, GNENet* net, FileBucke
     // set parents
     setParent<GNELane*>(lane);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEStoppingPlace::~GNEStoppingPlace() {
@@ -262,7 +269,7 @@ GNEStoppingPlace::isStoppingPlaceValid(SumoXMLAttr key, const std::string& value
                 return isValidAdditionalID(value);
             }
         case SUMO_ATTR_NAME:
-            return SUMOXMLDefinitions::isValidAttribute(value);
+            return StringUtils::isValidAttribute(value);
         case SUMO_ATTR_COLOR:
             if (value.empty()) {
                 return true;
@@ -428,7 +435,7 @@ GNEStoppingPlace::drawSign(const GUIVisualizationSettings& s, const GUIVisualiza
         const double rot = (myAdditionalGeometry.getShape().size() <= 1) ? 0 : myAdditionalGeometry.getShape().rotationDegreeAtOffset(middlePoint) - 180. * rotSign;
         // push matrix
         GLHelper::pushMatrix();
-        // Start drawing sign traslating matrix to signal position
+        // Start drawing sign translating matrix to signal position
         glTranslated(mySymbolPosition.x(), mySymbolPosition.y(), 0);
         // rotate over lane
         GUIGeometry::rotateOverLane(rot);
@@ -437,15 +444,15 @@ GNEStoppingPlace::drawSign(const GUIVisualizationSettings& s, const GUIVisualiza
         // set color
         GLHelper::setColor(baseColor);
         // Draw circle
-        GLHelper::drawFilledCircleDetailled(d, s.stoppingPlaceSettings.symbolExternalRadius);
+        GLHelper::drawFilledCircleDetailed(d, s.stoppingPlaceSettings.symbolExternalRadius);
         // continue depending of rectangle selection
         if (d <= GUIVisualizationSettings::Detail::Text) {
-            // Traslate to front
+            // Translate to front
             glTranslated(0, 0, .1);
             // set color
             GLHelper::setColor(signColor);
             // draw another circle in the same position, but a little bit more small
-            GLHelper::drawFilledCircleDetailled(d, s.stoppingPlaceSettings.symbolInternalRadius);
+            GLHelper::drawFilledCircleDetailed(d, s.stoppingPlaceSettings.symbolInternalRadius);
             // draw H depending of detailSettings
             GLHelper::drawText(word, Position(), .1, s.stoppingPlaceSettings.symbolInternalTextSize, baseColor);
         }

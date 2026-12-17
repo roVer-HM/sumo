@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- generated on 2026-05-20T17:44:54.844996+01:00 by Eclipse SUMO netedit v1_26_0+1616-c90c1dc4a14
+<!-- generated on 2026-12-02T20:52:08.932254+01:00 by Eclipse SUMO netedit v1_28_0+1048-adc5a290b7b9
 -->
 
 <xsd:schema elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -21,7 +21,7 @@
             <xsd:element name="railway" type="neteditrailwayTopicType" minOccurs="0"/>
             <xsd:element name="formats" type="neteditformatsTopicType" minOccurs="0"/>
             <xsd:element name="netedit" type="neteditneteditTopicType" minOccurs="0"/>
-            <xsd:element name="visualisation" type="neteditvisualisationTopicType" minOccurs="0"/>
+            <xsd:element name="visualization" type="neteditvisualizationTopicType" minOccurs="0"/>
             <xsd:element name="time" type="netedittimeTopicType" minOccurs="0"/>
             <xsd:element name="report" type="neteditreportTopicType" minOccurs="0"/>
             <xsd:element name="random_number" type="neteditrandom_numberTopicType" minOccurs="0"/>
@@ -89,6 +89,7 @@
             <xsd:element name="dlr-navteq-output" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="dlr-navteq.version" type="strOptionType" minOccurs="0"/>
             <xsd:element name="dlr-navteq.precision" type="intOptionType" minOccurs="0"/>
+            <xsd:element name="dlr-navteq.plain" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="output.street-names" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="output.original-names" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="output.removed-nodes" type="boolOptionType" minOccurs="0"/>
@@ -175,6 +176,12 @@
             <xsd:element name="speed.factor" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="speed.minimum" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="edges.join-tram-dist" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="tls.actuated.jam-threshold" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="tls.actuated.show-detectors" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="tls.actuated.passing-time" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="tls.actuated.detector-gap" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="tls.actuated.detector-length" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="tls.actuated.inactive-threshold" type="floatOptionType" minOccurs="0"/>
         </xsd:all>
     </xsd:complexType>
 
@@ -277,6 +284,7 @@
             <xsd:element name="remove-edges.by-vclass" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="keep-edges.by-type" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="keep-edges.components" type="intOptionType" minOccurs="0"/>
+            <xsd:element name="keep-edges.components.keep-ptstops" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="remove-edges.by-type" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="remove-edges.isolated" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="keep-lanes.min-width" type="floatOptionType" minOccurs="0"/>
@@ -404,6 +412,7 @@
             <xsd:element name="osm.extra-attributes" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="osm.speedlimit-none" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="osm.annotate-defaults" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="osm.etcs-moving-block" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="matsim.keep-length" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="matsim.lanes-from-capacity" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="shapefile.street-id" type="strOptionType" minOccurs="0"/>
@@ -497,7 +506,7 @@
         </xsd:all>
     </xsd:complexType>
 
-    <xsd:complexType name="neteditvisualisationTopicType">
+    <xsd:complexType name="neteditvisualizationTopicType">
         <xsd:all>
             <xsd:element name="disable-laneIcons" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="disable-textures" type="boolOptionType" minOccurs="0"/>
@@ -509,6 +518,7 @@
             <xsd:element name="gui-testing-debug" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="gui-testing-debug-gl" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="gui-testing.setting-output" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="quit-on-fail" type="boolOptionType" minOccurs="0"/>
         </xsd:all>
     </xsd:complexType>
 

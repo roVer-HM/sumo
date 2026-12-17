@@ -427,6 +427,12 @@ public:
     /// @brief toggle autoOpposite edge
     long onCmdToggleAutoOppositeEdge(FXObject*, FXSelector, void*);
 
+    /// @brief toggle show polygon symbols
+    long onCmdToggleShowPolygonSymbols(FXObject*, FXSelector, void*);
+
+    /// @brief toggle draw filled walking areas
+    long onCmdToggleDrawFilledWalkingAreas(FXObject*, FXSelector, void*);
+
     /// @brief toggle hide non inspected demand elements
     long onCmdToggleHideNonInspecteDemandElements(FXObject*, FXSelector, void*);
 
@@ -511,6 +517,9 @@ public:
 
     /// @brief unselect Edge under cursor
     long onCmdRemoveEdgeSelected(FXObject*, FXSelector, void*);
+
+    /// @brief delete element under cursor
+    long onCmdDelete(FXObject*, FXSelector, void*);
 
     /// @brief called when a new view is set
     long onCmdSetNeteditView(FXObject*, FXSelector sel, void*);

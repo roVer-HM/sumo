@@ -24,6 +24,7 @@
 
 #include <utils/vehicle/SUMOVehicleParameter.h>
 #include <utils/geom/GeomHelper.h>
+#include <utils/sysframe/XMLHelpers.h>
 #include <microsim/MSEdge.h>
 #include <microsim/MSLane.h>
 #include <microsim/MSNet.h>
@@ -41,7 +42,9 @@ MSStageWaiting::MSStageWaiting(const MSEdge* destination, MSStoppingPlace* toSto
     MSStage(initial ? MSStageType::WAITING_FOR_DEPART : MSStageType::WAITING,
             destination,
             toStop,
-            SUMOVehicleParameter::interpretEdgePos(pos, destination->getLength(), SUMO_ATTR_DEPARTPOS, "stopping at " + destination->getID())),
+            // do not validate positions on walkingArea
+            SUMOVehicleParameter::interpretEdgePos(pos, destination->isWalkingArea() ? pos : destination->getLength(),
+                SUMO_ATTR_DEPARTPOS, "stopping at " + destination->getID())),
     myWaitingDuration(duration),
     myWaitingUntil(until),
     myStopWaitPos(Position::INVALID),
@@ -93,7 +96,7 @@ MSStageWaiting::getAngle(SUMOTime /* now */) const {
 }
 
 
-void
+bool
 MSStageWaiting::proceed(MSNet* net, MSTransportable* transportable, SUMOTime now, MSStage* previous) {
     myDeparted = now;
     myStopEndTime = MAX3(now, now + myWaitingDuration, myWaitingUntil);
@@ -111,6 +114,7 @@ MSStageWaiting::proceed(MSNet* net, MSTransportable* transportable, SUMOTime now
     } else {
         net->getContainerControl().setWaitEnd(myStopEndTime, transportable);
     }
+    return true;
 }
 
 
@@ -159,7 +163,7 @@ MSStageWaiting::routeOutput(const bool /* isPerson */, OutputDevice& os, const b
             os.writeAttr(SUMO_ATTR_ACTTYPE, myActType);
         }
         // Write rest of parameters
-        writeParams(os);
+        XMLHelpers::writeParams(os, *this);
         os.closeTag(comment);
     }
 }

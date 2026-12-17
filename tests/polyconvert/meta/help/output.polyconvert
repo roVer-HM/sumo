@@ -1,4 +1,4 @@
-Eclipse SUMO polyconvert v1_25_0+0045-28a3daf62ee
+Eclipse SUMO polyconvert v1_28_0+0659-053e47df819
  Copyright (C) 2001-2026 German Aerospace Center (DLR) and others; https://sumo.dlr.de
 Importer of polygons and POIs for the microscopic, multi-modal traffic
  simulation SUMO.
@@ -70,7 +70,8 @@ Output Options:
                                      derivable from the file name ('xml', 'csv',
                                      'parquet')
   --output.column-header STR        How to derive column headers from attribute
-                                     names ('none', 'tag', 'auto', 'plain')
+                                     names ('none', 'tag', 'auto', 'plain',
+                                     'full')
   --output.column-separator STR     Separator in CSV output
   -H, --human-readable-time         Write time values as hour:minute:second or
                                      day:hour:minute:second rather than seconds
@@ -115,6 +116,9 @@ Processing Options:
   --poi-layer-offset FLOAT          Adds FLOAT to the layer value for each poi
                                      (i.e. to raise it above polygons)
   --flatten                         Remove all z-data
+  --discard-overrides STR[]         Discard polygons if any of the given types
+                                     are present and the typemape is set to
+                                     discard it (even if other types match)
 
 Building Defaults Options:
   --color STR                       Sets STR as default color

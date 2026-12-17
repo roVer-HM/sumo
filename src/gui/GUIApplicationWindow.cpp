@@ -33,6 +33,7 @@
 #include <guisim/GUINet.h>
 #include <guisim/GUITrafficLightLogicWrapper.h>
 #include <microsim/MSEdgeControl.h>
+#include <microsim/MSGlobals.h>
 #include <microsim/MSInsertionControl.h>
 #include <microsim/MSStateHandler.h>
 #include <microsim/transportables/MSTransportableControl.h>
@@ -43,10 +44,12 @@
 #include <utils/common/MsgHandler.h>
 #include <utils/common/StringUtils.h>
 #include <utils/foxtools/MFXButtonTooltip.h>
+#include <utils/foxtools/MFXCheckableButton.h>
 #include <utils/foxtools/MFXLabelTooltip.h>
 #include <utils/foxtools/MFXLCDLabel.h>
 #include <utils/foxtools/MFXLinkLabel.h>
 #include <utils/foxtools/MFXRealSpinner.h>
+#include <utils/foxtools/MFXStaticToolTip.h>
 #include <utils/gui/cursors/GUICursorSubSys.h>
 #include <utils/gui/div/GLHelper.h>
 #include <utils/gui/div/GUIDesigns.h>
@@ -83,6 +86,12 @@
 #define MIN_DRAW_DELAY 20
 //#define HAVE_DANGEROUS_SOUNDS
 
+#define STAT_VEHS 0
+#define STAT_DELAYED 1
+#define STAT_TELEPORTS 2
+#define STAT_PERSONS 3
+#define STAT_CONTAINERS 4
+
 // ===========================================================================
 // FOX-declarations
 // ===========================================================================
@@ -115,6 +124,7 @@ FXDEFMAP(GUIApplicationWindow) GUIApplicationWindowMap[] = {
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_J_TOGGLEDRAWJUNCTIONSHAPE,      GUIApplicationWindow::onCmdToggleDrawJunctionShape),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_K_OPENTLSPROGRAMS,              GUIApplicationWindow::onCmdToggleSecondaryShape),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_F_FULSCREENMODE,                GUIApplicationWindow::onCmdFullScreen),
+    FXMAPFUNC(SEL_CHORE,    MID_HOTKEY_CTRL_F_FULSCREENMODE,                GUIApplicationWindow::onChoreLeaveFullScreen),
     FXMAPFUNC(SEL_COMMAND,  MID_LISTINTERNAL,                               GUIApplicationWindow::onCmdListInternal),
     FXMAPFUNC(SEL_COMMAND,  MID_LISTPARKING,                                GUIApplicationWindow::onCmdListParking),
     FXMAPFUNC(SEL_COMMAND,  MID_LISTTELEPORTING,                            GUIApplicationWindow::onCmdListTeleporting),
@@ -125,6 +135,8 @@ FXDEFMAP(GUIApplicationWindow) GUIApplicationWindowMap[] = {
     FXMAPFUNC(SEL_UPDATE,   MID_NEW_OSGVIEW,    GUIApplicationWindow::onUpdAddView),
 
 #endif
+    FXMAPFUNC(SEL_COMMAND,  MID_SHOWTOOLTIPS_VIEW,                              GUIApplicationWindow::onCmdShowToolTipsView),
+    FXMAPFUNC(SEL_COMMAND,  MID_SHOWTOOLTIPS_MENU,                              GUIApplicationWindow::onCmdShowToolTipsMenu),
     // Time
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_A_MODE_STARTSIMULATION_ADDITIONALS_STOPS,        GUIApplicationWindow::onCmdStart),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_A_STARTSIMULATION_OPENADDITIONALELEMENTS,   GUIApplicationWindow::onCmdStart),
@@ -140,6 +152,7 @@ FXDEFMAP(GUIApplicationWindow) GUIApplicationWindowMap[] = {
     FXMAPFUNC(SEL_COMMAND,  MID_DELAY_TOGGLE,                                           GUIApplicationWindow::onCmdDelayToggle),
     FXMAPFUNC(SEL_COMMAND,  MID_DEMAND_SCALE,                                           GUIApplicationWindow::onCmdDemandScale),
     FXMAPFUNC(SEL_COMMAND,  MID_CLEARMESSAGEWINDOW,                                     GUIApplicationWindow::onCmdClearMsgWindow),
+    FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_CTRL_SHIFT_W_TOGGLEMESSAGEWINDOW,                GUIApplicationWindow::onCmdToggleMessageWindow),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_B_BREAKPOINT,                                    GUIApplicationWindow::onCmdBreakpoint),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_ALT_B_BREAKPOINT_EARLY,                          GUIApplicationWindow::onCmdBreakpointEarly),
     // Stats
@@ -153,7 +166,7 @@ FXDEFMAP(GUIApplicationWindow) GUIApplicationWindowMap[] = {
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_P_OPENSHAPES,                               GUIApplicationWindow::onUpdNeedsNetwork),
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_U_OPENEDGEDATA,                             GUIApplicationWindow::onUpdNeedsNetwork),
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_R_RELOAD,                                   GUIApplicationWindow::onUpdReload),
-    FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_QUICK_RELOAD,                               GUIApplicationWindow::onUpdReload),
+    FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_QUICK_RELOAD,                               GUIApplicationWindow::onUpdQuickReload),
     FXMAPFUNC(SEL_UPDATE,   MID_RECENTFILE,                                             GUIApplicationWindow::onUpdOpenRecent),
     FXMAPFUNC(SEL_UPDATE,   MID_NEW_MICROVIEW,                                          GUIApplicationWindow::onUpdAddView),
     FXMAPFUNC(SEL_UPDATE,   MID_HOTKEY_CTRL_A_STARTSIMULATION_OPENADDITIONALELEMENTS,   GUIApplicationWindow::onUpdStart),
@@ -181,6 +194,7 @@ FXDEFMAP(GUIApplicationWindow) GUIApplicationWindowMap[] = {
     FXMAPFUNC(SEL_COMMAND,  MID_TUTORIAL,                                               GUIApplicationWindow::onCmdTutorial),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_SHIFT_F11_HALLOFFAME,                            GUIApplicationWindow::onCmdHallOfFame),
     FXMAPFUNC(SEL_COMMAND,  MID_FEEDBACK,                                               GUIApplicationWindow::onCmdFeedback),
+    FXMAPFUNC(SEL_COMMAND,  MID_NEWS,                                                   GUIMainWindow::onCmdNews),
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_F12_ABOUT,                                       GUIApplicationWindow::onCmdAbout),
     // forward requests to the active view
     FXMAPFUNC(SEL_COMMAND,  MID_HOTKEY_SHIFT_J_LOCATEJUNCTION,      GUIApplicationWindow::onCmdLocate),
@@ -222,6 +236,13 @@ FXDEFMAP(GUIApplicationWindow) GUIApplicationWindowMap[] = {
     FXMAPFUNC(SEL_UPDATE,   MID_LANGUAGE_JA,    GUIApplicationWindow::onUpdChangeLanguage),
     FXMAPFUNC(SEL_COMMAND,  MID_LANGUAGE_KO,    GUIApplicationWindow::onCmdChangeLanguage),
     FXMAPFUNC(SEL_UPDATE,   MID_LANGUAGE_KO,    GUIApplicationWindow::onUpdChangeLanguage),
+    // coordinate inputs
+    FXMAPFUNC(SEL_COMMAND,  MID_GEO_COORDINATE,          GUIApplicationWindow::onCmdSetGeoCoordinate),
+    FXMAPFUNC(SEL_COMMAND,  MID_CARTESIAN_COORDINATE,    GUIApplicationWindow::onCmdSetCartesianCoordinate),
+    FXMAPFUNC(SEL_FOCUSIN,  MID_GEO_COORDINATE,          GUIApplicationWindow::onCmdFocusCoordinate),
+    FXMAPFUNC(SEL_FOCUSIN,  MID_CARTESIAN_COORDINATE,    GUIApplicationWindow::onCmdFocusCoordinate),
+    FXMAPFUNC(SEL_FOCUSOUT, MID_GEO_COORDINATE,          GUIApplicationWindow::onCmdUnfocusCoordinate),
+    FXMAPFUNC(SEL_FOCUSOUT, MID_CARTESIAN_COORDINATE,    GUIApplicationWindow::onCmdUnfocusCoordinate),
     // keys
     FXMAPFUNC(SEL_KEYPRESS,              0,     GUIApplicationWindow::onKeyPress),
     FXMAPFUNC(SEL_KEYRELEASE,            0,     GUIApplicationWindow::onKeyRelease),
@@ -309,15 +330,49 @@ GUIApplicationWindow::dependentBuild(const bool isLibsumo) {
         }
         // build geo coordiantes
         myGeoFrame = new FXHorizontalFrame(myStatusbar, GUIDesignHorizontalFrameStatusBar);
-        myGeoCoordinate = GUIDesigns::buildFXLabel(myGeoFrame, TL("N/A"), "", TL("Original coordinate (before coordinate transformation in netconvert)"), nullptr, LAYOUT_CENTER_Y);
+        myGeoCoordinate = new FXTextField(myGeoFrame, 26, this, MID_GEO_COORDINATE, FRAME_NONE | LAYOUT_CENTER_Y | TEXTFIELD_ENTER_ONLY, 0, 0, 0, GUIDesignHeight, 2, 2, 1, 1);
+        myGeoCoordinate->setHelpText(TL("Original coordinate (before coordinate transformation in netconvert). Enter 'lat, lon' or 'lat:... lon:...' to center view"));
+        myGeoCoordinate->setTipText(TL("Enter 'lat, lon' to center view"));
+        myGeoCoordinate->setBackColor(myGeoFrame->getBackColor());
+        myGeoCoordinate->setText(TL("N/A"));
+        myGeoCoordinate->disable();
+        myGeoCoordinate->setEditable(false);
         // build cartesian coordinates
         myCartesianFrame = new FXHorizontalFrame(myStatusbar, GUIDesignHorizontalFrameStatusBar);
-        myCartesianCoordinate = GUIDesigns::buildFXLabel(myCartesianFrame, TL("N/A"), "", TL("Network coordinate"), nullptr, LAYOUT_CENTER_Y);
+        myCartesianCoordinate = new FXTextField(myCartesianFrame, 22, this, MID_CARTESIAN_COORDINATE, FRAME_NONE | LAYOUT_CENTER_Y | TEXTFIELD_ENTER_ONLY, 0, 0, 0, GUIDesignHeight, 2, 2, 1, 1);
+        myCartesianCoordinate->setHelpText(TL("Network coordinate. Enter 'x, y' to center view"));
+        myCartesianCoordinate->setTipText(TL("Enter 'x, y' to center view"));
+        myCartesianCoordinate->setBackColor(myCartesianFrame->getBackColor());
+        myCartesianCoordinate->setText(TL("N/A"));
+        myCartesianCoordinate->disable();
+        myCartesianCoordinate->setEditable(false);
         // build buttons
-        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", "", "", GUIIconSubSys::getIcon(GUIIcon::GREENVEHICLE), this, MID_SHOWVEHSTATS));
-        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", "", "", GUIIconSubSys::getIcon(GUIIcon::GREENPERSON), this, MID_SHOWPERSONSTATS));
+        std::vector<std::string> help({
+            TL("number of running vehicles"),
+            TL("number of insertion backlogged vehicles"),
+            TL("percentage of teleports per departed vehicles"),
+            TL("number of active persons"),
+            TL("number of active containers")});
+
+        const GUIIcon greenVehIcon = (OptionsCont::getOptions().isSet("mesosim") && OptionsCont::getOptions().getBool("mesosim")) ?
+                                     GUIIcon::GREEN_VEHICLE_MESO : GUIIcon::GREENVEHICLE;
+        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", help[STAT_VEHS], help[STAT_VEHS], GUIIconSubSys::getIcon(greenVehIcon), this, MID_SHOWVEHSTATS));
+        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", help[STAT_DELAYED], help[STAT_DELAYED], GUIIconSubSys::getIcon(GUIIcon::INSERTION_DELAY), this, MID_SHOWVEHSTATS));
         myStatButtons.back()->hide();
-        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", "", "", GUIIconSubSys::getIcon(GUIIcon::GREENCONTAINER), this, MID_SHOWVEHSTATS));
+        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", help[STAT_TELEPORTS], help[STAT_TELEPORTS], GUIIconSubSys::getIcon(GUIIcon::TELEPORT), this, MID_SHOWVEHSTATS));
+        myStatButtons.back()->hide();
+        GUIIcon greenPersonIcon = GUIIcon::GREENPERSON;
+        if (OptionsCont::getOptions().isSet("pedestrian.model")) {
+            const std::string pedModel = OptionsCont::getOptions().getString("pedestrian.model");
+            if (StringUtils::to_lower_case(pedModel) == "noninteracting") {
+                greenPersonIcon = GUIIcon::GREEN_PERSON_NON_INTERACTING;
+            } else if (StringUtils::to_lower_case(pedModel) == "jupedsim") {
+                greenPersonIcon = GUIIcon::GREEN_PERSON_JUPEDSIM;
+            }
+        }
+        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", help[STAT_PERSONS], help[STAT_PERSONS], GUIIconSubSys::getIcon(greenPersonIcon), this, MID_SHOWPERSONSTATS));
+        myStatButtons.back()->hide();
+        myStatButtons.push_back(GUIDesigns::buildFXButton(myStatusbar, "-", help[STAT_CONTAINERS], help[STAT_CONTAINERS], GUIIconSubSys::getIcon(GUIIcon::GREENCONTAINER), this, MID_SHOWVEHSTATS));
         myStatButtons.back()->hide();
     }
     // make the window a mdi-window
@@ -400,6 +455,7 @@ GUIApplicationWindow::create() {
         myOnlineMaps["OSM"] = "https://www.openstreetmap.org/?mlat=%lat&mlon=%lon&zoom=18&layers=M";
     }
     updateTimeLCDTooltip();
+    checkNews();
 }
 
 
@@ -525,7 +581,7 @@ GUIApplicationWindow::fillMenuBar() {
                                            TL("Edit Breakpoints"), "Ctrl+B", TL("Opens a dialog for editing breakpoints."),
                                            GUIIconSubSys::getIcon(GUIIcon::APP_BREAKPOINTS), this, MID_HOTKEY_CTRL_B_EDITBREAKPOINT_OPENDATAELEMENTS);
     GUIDesigns::buildFXMenuCommandShortcut(myEditMenu,
-                                           TL("Edit Visualisation"), "F9", TL("Opens a dialog for editing visualization settings."),
+                                           TL("Edit Visualization"), "F9", TL("Opens a dialog for editing visualization settings."),
                                            GUIIconSubSys::getIcon(GUIIcon::COLORWHEEL), this, MID_HOTKEY_F9_EDIT_VIEWSCHEME);
     GUIDesigns::buildFXMenuCommandShortcut(myEditMenu,
                                            TL("Edit Viewport"), "Ctrl+I", TL("Opens a dialog for editing viewing area, zoom and rotation."),
@@ -548,11 +604,11 @@ GUIApplicationWindow::fillMenuBar() {
     GUIDesigns::buildFXMenuCommandShortcut(mySettingsMenu,
                                            TL("Application Settings"), "Ctrl+H", TL("Open a Dialog for Application Settings editing."),
                                            nullptr, this, MID_HOTKEY_CTRL_H_APPSETTINGS_OPENEDGETYPES);
-    myGamingModeCheckbox = new FXMenuCheck(mySettingsMenu,
-                                           TL("Gaming Mode\tCtrl+G\tToggle gaming mode on/off."),
-                                           this, MID_HOTKEY_CTRL_G_GAMINGMODE_TOGGLEGRID);
     GUIDesigns::buildFXMenuCommandShortcut(mySettingsMenu,
-                                           TL("Full Screen Mode"), "Ctrl+F", TL("Toggle full screen mode on/off."),
+                                           TL("Gaming Mode"), "Ctrl+G", TL("Toggle gaming mode on/off."),
+                                           nullptr, this, MID_HOTKEY_CTRL_G_GAMINGMODE_TOGGLEGRID);
+    GUIDesigns::buildFXMenuCommandShortcut(mySettingsMenu,
+                                           TL("Full Screen Mode"), "Ctrl+F or F11", TL("Toggle full screen mode on/off."),
                                            GUIIconSubSys::getIcon(GUIIcon::FULL_SCREEN), this, MID_HOTKEY_CTRL_F_FULSCREENMODE);
     // build Locate menu
     myLocatorMenu = new FXMenuPane(this);
@@ -595,10 +651,10 @@ GUIApplicationWindow::fillMenuBar() {
     myControlMenu = new FXMenuPane(this);
     GUIDesigns::buildFXMenuTitle(myMenuBar, TL("Simulation"), nullptr, myControlMenu);
     GUIDesigns::buildFXMenuCommandShortcut(myControlMenu,
-                                           TL("Run"), "A,space", TL("Start/ Resume the simulation."),
+                                           TL("Run"), "A or Spacebar", TL("Start/ Resume the simulation."),
                                            GUIIconSubSys::getIcon(GUIIcon::START), this, MID_HOTKEY_CTRL_A_STARTSIMULATION_OPENADDITIONALELEMENTS);
     GUIDesigns::buildFXMenuCommandShortcut(myControlMenu,
-                                           TLC("Simulation", "Stop"), "S,space", TL("Halt the simulation."),
+                                           TLC("Simulation", "Stop"), "S or Spacebar", TL("Halt the simulation."),
                                            GUIIconSubSys::getIcon(GUIIcon::STOP), this, MID_HOTKEY_CTRL_S_STOPSIMULATION_SAVENETWORK);
     GUIDesigns::buildFXMenuCommandShortcut(myControlMenu,
                                            TL("Step"), "D", TL("Perform one simulation step."),
@@ -646,6 +702,8 @@ GUIApplicationWindow::fillMenuBar() {
     new FXMenuSeparator(myWindowMenu);
     GUIDesigns::buildFXMenuCheckbox(myWindowMenu, TL("Show Status Line"), TL("Toggle the Status Bar on/off."), myStatusbar, FXWindow::ID_TOGGLESHOWN);
     GUIDesigns::buildFXMenuCheckbox(myWindowMenu, TL("Show Message Window"), TL("Toggle the Message Window on/off."), myMessageWindow, FXWindow::ID_TOGGLESHOWN);
+    GUIDesigns::buildFXMenuCommandShortcut(myWindowMenu, TL("Toggle Message Window and Status Line"), "Ctrl+Shift+W", TL("Show or hide both the Message Window and the Status Line."),
+                                           nullptr, this, MID_HOTKEY_CTRL_SHIFT_W_TOGGLEMESSAGEWINDOW);
     GUIDesigns::buildFXMenuCheckbox(myWindowMenu, TL("Show Simulation Time"), TL("Toggle the Simulation Time on/off."), myToolBar3, FXWindow::ID_TOGGLESHOWN);
     GUIDesigns::buildFXMenuCheckbox(myWindowMenu, TL("Show Simulation Delay"), TL("Toggle the Simulation Delay Entry on/off."), myToolBar4, FXWindow::ID_TOGGLESHOWN);
     addToWindowsMenu(myWindowMenu);
@@ -672,6 +730,8 @@ GUIApplicationWindow::fillMenuBar() {
                                            nullptr, this, MID_TUTORIAL);
     GUIDesigns::buildFXMenuCommandShortcut(myHelpMenu, TL("&Feedback"), "", TL("Open feedback dialog."),
                                            nullptr, this, MID_FEEDBACK);
+    GUIDesigns::buildFXMenuCommandShortcut(myHelpMenu, TL("&News"), "", TL("Show the latest SUMO news."),
+                                           nullptr, this, MID_NEWS);
     new FXMenuSeparator(myHelpMenu);
     GUIDesigns::buildFXMenuCommandShortcut(myHelpMenu, TL("&About"), "F12", TL("About sumo-gui."),
                                            GUIIconSubSys::getIcon(GUIIcon::SUMO_MINI), this, MID_HOTKEY_F12_ABOUT);
@@ -769,6 +829,18 @@ GUIApplicationWindow::buildToolBars() {
         new MFXButtonTooltip(myToolBar5, myStaticTooltipMenu, (std::string("\t") + TL("Open new 3D view") + std::string("\t") + TL("Open a new 3D view.")).c_str(),
                              GUIIconSubSys::getIcon(GUIIcon::OSGVIEW), this, MID_NEW_OSGVIEW, GUIDesignButtonToolbar);
 #endif
+        // add toggle button for tooltips in view on/off (by default unchecked)
+        myShowToolTipsView = new MFXCheckableButton(false, myToolBar5,
+                myStaticTooltipMenu, (std::string("\t") + TL("Toggle View Tooltips") + std::string("\t") + TL("Toggles whether tooltips in the view shall be shown.")).c_str(),
+                GUIIconSubSys::getIcon(GUIIcon::SHOWTOOLTIPS_VIEW), this, MID_SHOWTOOLTIPS_VIEW, GUIDesignMFXCheckableButtonSquare);
+        myShowToolTipsView->setChecked(getApp()->reg().readIntEntry("gui", "viewToolTips", 0) == 1);
+        myStaticTooltipView->enableStaticToolTip(myShowToolTipsView->amChecked());
+        // add toggle button for tooltips in menu on/off (by default checked)
+        myShowToolTipsMenu = new MFXCheckableButton(false, myToolBar5,
+                myStaticTooltipMenu, (std::string("\t") + TL("Toggle Menu Tooltips") + std::string("\t") + TL("Toggles whether tooltips in the menu shall be shown.")).c_str(),
+                GUIIconSubSys::getIcon(GUIIcon::SHOWTOOLTIPS_MENU), this, MID_SHOWTOOLTIPS_MENU, GUIDesignMFXCheckableButtonSquare);
+        myShowToolTipsMenu->setChecked(getApp()->reg().readIntEntry("gui", "menuToolTips", 0) != 1);
+        myStaticTooltipMenu->enableStaticToolTip(myShowToolTipsMenu->amChecked());
     }
     /// game specific stuff
     {
@@ -1160,11 +1232,12 @@ GUIApplicationWindow::onCmdOpenEdgeData(FXObject*, FXSelector, void*) {
 
 long
 GUIApplicationWindow::onCmdReload(FXObject* sender, FXSelector sel, void*) {
-    if (!myAmLoading && (sender == nullptr || TraCIServer::getInstance() == nullptr)) {
+    if (!myAmLoading && (sender == nullptr || (myLoadThread->getFileName() != "" && TraCIServer::getInstance() == nullptr))) {
         storeWindowSizeAndPos();
         getApp()->beginWaitCursor();
         myAmLoading = true;
-        myIsReload = sender != nullptr || sel == 1;
+        // without a loaded simulation (failed load or closed simulation) this behaves like a fresh load
+        myIsReload = (sender != nullptr && myRunThread->networkAvailable()) || sel == 1;
         closeAllWindows();
         myLoadThread->start();
         if (sender == nullptr) {
@@ -1180,7 +1253,7 @@ GUIApplicationWindow::onCmdReload(FXObject* sender, FXSelector sel, void*) {
 
 long
 GUIApplicationWindow::onCmdQuickReload(FXObject*, FXSelector, void*) {
-    if (!myAmLoading) {
+    if (!myAmLoading && myRunThread->networkAvailable()) {
         setStatusBarText(TL("Quick-Reloading."));
         MSNet::getInstance()->quickReload();
     }
@@ -1214,7 +1287,7 @@ GUIApplicationWindow::onCmdSaveConfig(FXObject*, FXSelector, void*) {
         return 1;
     }
     const std::string file = MFXUtils::assureExtension(opendialog).text();
-    std::ofstream out(XMLSubSys::transcodeToLocal(file));
+    std::ofstream out(StringUtils::transcodeLocal(file, true));
     if (out.good()) {
         OptionsCont::getOptions().writeConfiguration(out, true, false, false, file, true);
         setStatusBarText(TLF("Configuration saved to %.", file));
@@ -1246,6 +1319,16 @@ long
 GUIApplicationWindow::onUpdReload(FXObject* sender, FXSelector, void* ptr) {
     sender->handle(this,
                    myAmLoading || myLoadThread->getFileName() == "" || TraCIServer::getInstance() != nullptr
+                   ? FXSEL(SEL_COMMAND, ID_DISABLE) : FXSEL(SEL_COMMAND, ID_ENABLE),
+                   ptr);
+    return 1;
+}
+
+
+long
+GUIApplicationWindow::onUpdQuickReload(FXObject* sender, FXSelector, void* ptr) {
+    sender->handle(this,
+                   myAmLoading || !myRunThread->networkAvailable() || TraCIServer::getInstance() != nullptr
                    ? FXSEL(SEL_COMMAND, ID_DISABLE) : FXSEL(SEL_COMMAND, ID_ENABLE),
                    ptr);
     return 1;
@@ -1434,6 +1517,13 @@ GUIApplicationWindow::onCmdClearMsgWindow(FXObject*, FXSelector, void*) {
 
 
 long
+GUIApplicationWindow::onCmdToggleMessageWindow(FXObject*, FXSelector, void*) {
+    toggleMessageWindowAndStatusBar(myMessageWindow);
+    return 1;
+}
+
+
+long
 GUIApplicationWindow::onCmdBreakpoint(FXObject*, FXSelector, void*) {
     // see updateTimeLCD for the DELTA_T
     if (myRunThread->networkAvailable()) {
@@ -1569,13 +1659,15 @@ GUIApplicationWindow::onCmdAppSettings(FXObject*, FXSelector, void*) {
 
 long
 GUIApplicationWindow::onCmdGaming(FXObject*, FXSelector, void*) {
-    if (myGLWindows.empty()) {
+    // without a view, the gaming mode can only be left
+    if (myGLWindows.empty() && !myAmGaming) {
         return 1;
     }
     myAmGaming = !myAmGaming;
-    myGLWindows[0]->getView()->editVisualisationSettings()->gaming = myAmGaming;
+    if (!myGLWindows.empty()) {
+        myGLWindows[0]->getView()->editVisualisationSettings()->gaming = myAmGaming;
+    }
     if (myAmGaming) {
-        myGamingModeCheckbox->setCheck(TRUE);
         myMenuBar->hide();
         myStatusbar->hide();
         myToolBar1->hide();
@@ -1597,7 +1689,6 @@ GUIApplicationWindow::onCmdGaming(FXObject*, FXSelector, void*) {
         myEmergencyVehicleLabel->setFgColor(MFXUtils::getFXColor(RGBColor::RED));
         myTotalDistanceLabel->setFgColor(MFXUtils::getFXColor(RGBColor::RED));
     } else {
-        myGamingModeCheckbox->setCheck(FALSE);
         myMenuBar->show();
         myStatusbar->show();
         myToolBar1->show();
@@ -1653,11 +1744,12 @@ GUIApplicationWindow::onCmdToggleSecondaryShape(FXObject*, FXSelector, void*) {
 
 long
 GUIApplicationWindow::onCmdFullScreen(FXObject*, FXSelector, void*) {
-    if (myGLWindows.empty()) {
+    if (myGLWindows.empty() && !myAmFullScreen) {
         return 1;
     }
     myAmFullScreen = !myAmFullScreen;
     if (myAmFullScreen) {
+        myWasMaximizedBeforeFullScreen = isMaximized() == TRUE;
         getApp()->reg().writeIntEntry("SETTINGS", "x", getX());
         getApp()->reg().writeIntEntry("SETTINGS", "y", getY());
         getApp()->reg().writeIntEntry("SETTINGS", "width", getWidth());
@@ -1684,16 +1776,32 @@ GUIApplicationWindow::onCmdFullScreen(FXObject*, FXSelector, void*) {
         }
         update();
     } else {
-        place(PLACEMENT_VISIBLE);
         setDecorations(DECOR_ALL);
-        restore();
         myToolBar3->show();
-        myAmGaming = !myAmGaming;
+        // re-apply the gaming mode (it is left if no view remains)
+        myAmGaming = myGLWindows.empty() || !myAmGaming;
         onCmdGaming(nullptr, 0, nullptr);
-        setWidth(getApp()->reg().readIntEntry("SETTINGS", "width", 600));
-        setHeight(getApp()->reg().readIntEntry("SETTINGS", "height", 400));
-        setX(getApp()->reg().readIntEntry("SETTINGS", "x", 150));
-        setY(getApp()->reg().readIntEntry("SETTINGS", "y", 150));
+        if (!myWasMaximizedBeforeFullScreen) {
+            restore();
+            position(getApp()->reg().readIntEntry("SETTINGS", "x", 150),
+                     getApp()->reg().readIntEntry("SETTINGS", "y", 150),
+                     getApp()->reg().readIntEntry("SETTINGS", "width", 600),
+                     getApp()->reg().readIntEntry("SETTINGS", "height", 400));
+        }
+    }
+    // show or hide the full screen hint
+    for (GUIGlChildWindow* const window : myGLWindows) {
+        window->getView()->update();
+    }
+    return 1;
+}
+
+
+long
+GUIApplicationWindow::onChoreLeaveFullScreen(FXObject*, FXSelector, void*) {
+    // a (re)load opens a new view, so the full screen mode is kept
+    if (myAmFullScreen && myGLWindows.empty() && !myAmLoading) {
+        onCmdFullScreen(nullptr, 0, nullptr);
     }
     return 1;
 }
@@ -1733,6 +1841,30 @@ GUIApplicationWindow::onCmdNewOSG(FXObject*, FXSelector, void*) {
     return 1;
 }
 #endif
+
+
+long
+GUIApplicationWindow::onCmdShowToolTipsView(FXObject*, FXSelector, void*) {
+    // invert check
+    myShowToolTipsView->setChecked(!myShowToolTipsView->amChecked());
+    // update parent
+    myStaticTooltipView->enableStaticToolTip(myShowToolTipsView->amChecked());
+    // save in registry
+    getApp()->reg().writeIntEntry("gui", "viewToolTips", myShowToolTipsView->amChecked() ? 1 : 0);
+    return 1;
+}
+
+
+long
+GUIApplicationWindow::onCmdShowToolTipsMenu(FXObject*, FXSelector, void*) {
+    // invert check
+    myShowToolTipsMenu->setChecked(!myShowToolTipsMenu->amChecked());
+    // update parent
+    myStaticTooltipMenu->enableStaticToolTip(myShowToolTipsMenu->amChecked());
+    // save in registry
+    getApp()->reg().writeIntEntry("gui", "menuToolTips", myShowToolTipsMenu->amChecked() ? 0 : 1);
+    return 1;
+}
 
 
 long
@@ -1883,7 +2015,7 @@ GUIApplicationWindow::handleEvent_SimulationLoaded(GUIEvent* e) {
             if (ec->mySettingsFiles.size() > 0 && (!myIsReload || myGuiSettingsFileMTime < mTime || ec->mySettingsFiles.size() > 1)) {
                 // open a view for each file and apply settings
                 for (std::string fname : ec->mySettingsFiles) {
-                    GUISettingsHandler settings(fname);
+                    GUISettingsHandler settings(getApp(), fname);
                     GUISUMOViewParent::ViewType vt = defaultType;
                     if (settings.getViewType() == "osg" || settings.getViewType() == "3d") {
                         vt = GUISUMOViewParent::VIEW_3D_OSG;
@@ -1996,6 +2128,18 @@ GUIApplicationWindow::handleEvent_SimulationLoaded(GUIEvent* e) {
             }
             // set simulation step begin information
             myLCDLabel->setText("----------------");
+            const GUIIcon greenVehIcon = MSGlobals::gUseMesoSim ? GUIIcon::GREEN_VEHICLE_MESO : GUIIcon::GREENVEHICLE;
+            myStatButtons[STAT_VEHS]->setIcon(GUIIconSubSys::getIcon(greenVehIcon));
+
+            const std::string pedModel = OptionsCont::getOptions().getString("pedestrian.model");
+            if (StringUtils::to_lower_case(pedModel) == "noninteracting") {
+                myStatButtons[STAT_PERSONS]->setIcon(GUIIconSubSys::getIcon(GUIIcon::GREEN_PERSON_NON_INTERACTING));
+            } else if (StringUtils::to_lower_case(pedModel) == "jupedsim") {
+                myStatButtons[STAT_PERSONS]->setIcon(GUIIconSubSys::getIcon(GUIIcon::GREEN_PERSON_JUPEDSIM));
+            } else {
+                myStatButtons[STAT_PERSONS]->setIcon(GUIIconSubSys::getIcon(GUIIcon::GREENPERSON));
+            }
+
             for (std::vector<FXButton*>::const_iterator it = myStatButtons.begin(); it != myStatButtons.end(); ++it) {
                 (*it)->setText("-");
             }
@@ -2027,29 +2171,54 @@ GUIApplicationWindow::handleEvent_SimulationStep(GUIEvent*) {
     myLastStepEventMillis = t;
 #endif
     updateTimeLCD(myRunThread->getNet().getCurrentTimeStep());
+    FXButton* vehStats = myStatButtons[STAT_VEHS];
+    FXButton* delayStats = myStatButtons[STAT_DELAYED];
+    FXButton* teleStats = myStatButtons[STAT_TELEPORTS];
+    FXButton* personStats = myStatButtons[STAT_PERSONS];
+    FXButton* containerStats = myStatButtons[STAT_CONTAINERS];
+
     const int running = myRunThread->getNet().getVehicleControl().getRunningVehicleNo();
     const int backlog = myRunThread->getNet().getInsertionControl().getWaitingVehicleNo();
+    const int teleports = myRunThread->getNet().getVehicleControl().getTeleportCount();
+    const int departed = myRunThread->getNet().getVehicleControl().getDepartedVehicleNo();
+    const GUIIcon greenVehIcon = MSGlobals::gUseMesoSim ? GUIIcon::GREEN_VEHICLE_MESO : GUIIcon::GREENVEHICLE;
     if (backlog > running) {
-        if (myStatButtons.front()->getIcon() == GUIIconSubSys::getIcon(GUIIcon::GREENVEHICLE)) {
-            myStatButtons.front()->setIcon(GUIIconSubSys::getIcon(GUIIcon::YELLOWVEHICLE));
+        if (vehStats->getIcon() == GUIIconSubSys::getIcon(greenVehIcon)) {
+            vehStats->setIcon(GUIIconSubSys::getIcon(GUIIcon::YELLOWVEHICLE));
         }
     } else {
-        if (myStatButtons.front()->getIcon() == GUIIconSubSys::getIcon(GUIIcon::YELLOWVEHICLE)) {
-            myStatButtons.front()->setIcon(GUIIconSubSys::getIcon(GUIIcon::GREENVEHICLE));
+        if (vehStats->getIcon() == GUIIconSubSys::getIcon(GUIIcon::YELLOWVEHICLE)) {
+            vehStats->setIcon(GUIIconSubSys::getIcon(greenVehIcon));
         }
     }
-    myStatButtons.front()->setText(toString(running).c_str());
-    if (myRunThread->getNet().hasPersons()) {
-        if (!myStatButtons[1]->shown()) {
-            myStatButtons[1]->show();
+    vehStats->setText(toString(running).c_str());
+    if (backlog > 0) {
+        if (!delayStats->shown()) {
+            delayStats->show();
         }
-        myStatButtons[1]->setText(toString(myRunThread->getNet().getPersonControl().getRunningNumber()).c_str());
+        delayStats->setText(toString(backlog).c_str());
+    } else {
+        if (delayStats->shown()) {
+            delayStats->hide();
+        }
+    }
+    if (teleports > 0) {
+        if (!teleStats->shown()) {
+            teleStats->show();
+        }
+        teleStats->setText((toString(100.00 * teleports / departed) + "%").c_str());
+    }
+    if (myRunThread->getNet().hasPersons()) {
+        if (!personStats->shown()) {
+            personStats->show();
+        }
+        personStats->setText(toString(myRunThread->getNet().getPersonControl().getRunningNumber()).c_str());
     }
     if (myRunThread->getNet().hasContainers()) {
-        if (!myStatButtons[2]->shown()) {
-            myStatButtons[2]->show();
+        if (!containerStats->shown()) {
+            containerStats->show();
         }
-        myStatButtons[2]->setText(toString(myRunThread->getNet().getContainerControl().getRunningNumber()).c_str());
+        containerStats->setText(toString(myRunThread->getNet().getContainerControl().getRunningNumber()).c_str());
     }
     if (myAmGaming) {
         if (myTLSGame) {
@@ -2267,6 +2436,8 @@ void
 GUIApplicationWindow::closeAllWindows() {
     myTrackerLock.lock();
     myLCDLabel->setText("----------------");
+    myStatButtons[STAT_VEHS]->setIcon(GUIIconSubSys::getIcon(GUIIcon::GREENVEHICLE));
+    myStatButtons[STAT_PERSONS]->setIcon(GUIIconSubSys::getIcon(GUIIcon::GREENPERSON));
     for (std::vector<FXButton*>::const_iterator it = myStatButtons.begin(); it != myStatButtons.end(); ++it) {
         (*it)->setText("-");
         if (it != myStatButtons.begin()) {
@@ -2312,7 +2483,11 @@ GUIApplicationWindow::closeAllWindows() {
     myTrackerLock.unlock();
     // remove coordinate information
     myGeoCoordinate->setText(TL("N/A"));
+    myGeoCoordinate->disable();
+    myGeoCoordinate->setEditable(false);
     myCartesianCoordinate->setText(TL("N/A"));
+    myCartesianCoordinate->disable();
+    myCartesianCoordinate->setEditable(false);
     if (myTestCoordinate) {
         myTestCoordinate->setText(TL("N/A"));
     }
@@ -2436,6 +2611,22 @@ GUIApplicationWindow::addHotkey(int key, Command* press, Command* release) {
 long
 GUIApplicationWindow::onKeyPress(FXObject* o, FXSelector sel, void* ptr) {
     FXEvent* e = (FXEvent*) ptr;
+    if (e->code == KEY_Escape) {
+        if (myGeoCoordinate && myGeoCoordinate->hasFocus()) {
+            myGeoCoordinate->killFocus();
+            if (getActiveView()) {
+                getActiveView()->updatePositionInformationLabel();
+            }
+            return 1;
+        }
+        if (myCartesianCoordinate && myCartesianCoordinate->hasFocus()) {
+            myCartesianCoordinate->killFocus();
+            if (getActiveView()) {
+                getActiveView()->updatePositionInformationLabel();
+            }
+            return 1;
+        }
+    }
     // PgUp and PgDown switch between widgets by default and binding them via menu shortcuts does not work reliably
     // so we must intercept them before FXMainWindow can handle it
     if (e->code == FX::KEY_Page_Up) {

@@ -27,26 +27,28 @@ from __future__ import division
 import os
 import sys
 import random
-import glob
 import subprocess
 import collections
-import zipfile
 import rtree
 import pandas as pd
+from collections import namedtuple
 pd.options.mode.chained_assignment = None  # default='warn'
 
 sys.path += [os.path.join(os.environ["SUMO_HOME"], "tools"),
              os.path.join(os.environ['SUMO_HOME'], 'tools', 'route')]
 import route2poly  # noqa
 import sumolib  # noqa
-from sumolib.miscutils import euclidean, parseTime, intIfPossible  # noqa
-import tracemapper  # noqa
+from sumolib.miscutils import euclidean, getBaseName, flattenPath, PRACTICAL_INFINITY  # noqa
+from sumolib.miscutils import benchmark  # noqa
 
 import gtfs2fcd  # noqa
 import gtfs2osm  # noqa
+import gtfsutils  # noqa
+from gtfsutils import OSM2SUMO_MODES, GTFS2OSM_MODES, SUMO_DECEL  # noqa
 
 
 def get_options(args=None):
+    HALF_CPUS = os.cpu_count() // 2 if os.cpu_count() is not None else 1
     ap = gtfs2fcd.add_options()
     # ----------------------- general options ---------------------------------
     ap.add_argument("-n", "--network", category="input", required=True, type=ap.net_file,
@@ -57,6 +59,8 @@ def get_options(args=None):
                     help="file to write the generated public transport stops and routes to")
     ap.add_argument("--duration", default=10, category="input",
                     type=int, help="minimum time to wait on a stop")
+    ap.add_argument("--write-arrival", action="store_true", default=False, dest="writeArrival",
+                    help="write stop arrival times (estimated from duration if GTFS gives arrival_time equal to departure_time)")  # noqa
     ap.add_argument("--bus-parking", action="store_true", default=False, dest="busParking",
                     help="set parking to true for bus mode")
     ap.add_argument("--bus-stop-length", default=13, category="input", type=float,
@@ -76,7 +80,7 @@ def get_options(args=None):
     ap.add_argument("--sort", action="store_true", default=False,
                     help="sorting the output-file")
     ap.add_argument("--stops", category="input", type=ap.file_list,
-                    help="files with candidate stops (selected by proxmity)")
+                    help="files with candidate stops (selected by proximity)")
     ap.add_argument("--patched-stops", category="input", dest="patchedStops", type=ap.file,
                     help="file with replacement stops (based on stop ids)")
     ap.add_argument("--rail-priority-factor", type=float, dest="rpFactor",
@@ -85,7 +89,7 @@ def get_options(args=None):
                     help="maximum matching radius for candidate edges and stops")
     ap.add_argument("--distance-penalty", default=None, category="input", type=float, dest="distPenalty",
                     help=("Raise the distance between mapped location and input location to FLOAT power and add as penalty when comparing path costs." +  # noqa
-                          "Defaults to '1' when setting option --stops and '2' otherwise."))
+                          "Defaults to '1' when setting option --stops and '1.2' otherwise."))
     ap.add_argument("--warn-detour-factor", default=5, type=float, dest="detourWarnFactor",
                     help="Warn about detours where path distance exceeds airline distance by factor FLOAT")
     ap.add_argument("--remove-detour-factor", default=0, type=float, dest="detourRemoveFactor",
@@ -113,10 +117,18 @@ def get_options(args=None):
                     help="file to write the generated polygon files to")
     ap.add_argument("--poi-output", category="output", type=ap.file, dest="poiOut",
                     help="file to write the input stop coordinates to")
+    ap.add_argument("--bulk-prefix", dest="bulkPrefix", default="bulkprefix",
+                    help="Speed up routing by calling duarouter to precompute candidate routes between stops")
+    ap.add_argument("--bulk-threads", dest="bulkThreads", type=int, default=HALF_CPUS,
+                    help="Speed up routing by calling duarouter to precompute candidate routes between stops")
     ap.add_argument("--parking-threshold", type=float, dest="parkingThreshold",
                     help="If set, trips with consecutive stops in the same spot for more than FLOAT seconds are parked")
+    ap.add_argument("--parking-length", type=float, dest="parkingLength", default=1000,
+                    help="If parking-threshold is set, stopping locations where vehicles park are artificially enlarged to accept more vehicles")  # noqa
     ap.add_argument("--fill-gaps", default=5000, type=float, category="input",
                     help="maximum distance between stops")
+    ap.add_argument("--reversal-penalty", default=1000, type=float, category="input", dest="reversalPenalty",
+                    help="travel time penalty for reversal")
     ap.add_argument("--skip-fcd", action="store_true", default=False,
                     help="skip generating fcd data")
     ap.add_argument("--skip-map", action="store_true", default=False,
@@ -129,7 +141,7 @@ def get_options(args=None):
     ap.add_argument("--dua-repair-output", category="output", type=ap.file,
                     help="file to write the osm routes with errors")
     ap.add_argument("--repair", help="repair osm routes", action='store_true', category="processing")
-    ap.add_argument("--min-stops", default=1, type=int, category="input",
+    ap.add_argument("--min-stops", default=2, type=int, category="input", dest="minStops",
                     help="minimum number of stops a public transport line must have to be imported")
     ap.add_argument("--maxcache", default=1000, type=int,
                     help="Set maximum cache size for route computation")
@@ -155,84 +167,169 @@ def get_options(args=None):
     if options.detourRemoveFactor > 0 and options.detourRemoveFactor < options.detourWarnFactor:
         options.detourWarnFactor = options.detourRemoveFactor
     if options.distPenalty is None:
-        options.distPenalty = 1 if options.stops else 2
+        options.distPenalty = 1 if options.stops else 1.2
+    if options.sbahnLR:
+        GTFS2OSM_MODES['109'] = 'light_rail'
 
     random.seed(options.seed)
     return options
 
 
-def splitNet(options):
+def ensureNoInternal(options):
+    if not sumolib.net.hasInternal(options.network):
+        return options.network
     netcCall = [sumolib.checkBinary("netconvert"), "--no-internal-links", "--no-turnarounds",
                 "--no-warnings",
-                "--offset.disable-normalization", "--output.original-names", "--aggregate-warnings", "1",
-                "--junctions.corner-detail", "0", "--dlr-navteq.precision", "0", "--geometry.avoid-overlap", "false"]
+                "--aggregate-warnings", "1",
+                "--junctions.corner-detail", "0"]
 
     if not os.path.exists(options.network_split):
         os.makedirs(options.network_split)
-    numIdNet = os.path.join(options.network_split, "numerical.net.xml")
-    if os.path.exists(numIdNet) and os.path.getmtime(numIdNet) > os.path.getmtime(options.network):
-        print("Reusing old", numIdNet)
+    noIntNet = os.path.join(options.network_split, flattenPath(getBaseName(options.network)) + "_noInt.net.xml")
+    if os.path.exists(noIntNet) and os.path.getmtime(noIntNet) > os.path.getmtime(options.network):
+        print("Reusing old", noIntNet)
     else:
-        subprocess.call(netcCall + ["-s", options.network, "-o", numIdNet,
-                                    "--discard-params", "origId,origFrom,origTo"])
-    edgeMap = {}
-    invEdgeMap = {}
-    seenTypes = set()
-    for e in sumolib.net.readNet(numIdNet).getEdges():
-        origId = e.getLanes()[0].getParam("origId", e.getID())
-        edgeMap[e.getID()] = origId
-        invEdgeMap[origId] = e.getID()
-        seenTypes.add(e.getType())
-    typedNets = {}
-    for inp in sorted(glob.glob(os.path.join(options.fcd, "*.fcd.xml"))):
-        mode = os.path.basename(inp)[:-8]
-        if not options.modes or mode in options.modes.split(","):
-            netPrefix = os.path.join(options.network_split, mode)
-            vclass = gtfs2osm.OSM2SUMO_MODES.get(mode)
-            edgeFilter = ["--keep-edges.by-vclass", vclass] if vclass else None
-            if edgeFilter:
-                if (os.path.exists(netPrefix + ".net.xml") and
-                        os.path.getmtime(netPrefix + ".net.xml") > os.path.getmtime(numIdNet)):
-                    print("Reusing old", netPrefix + ".net.xml")
-                else:
-                    if subprocess.call(netcCall + ["-s", numIdNet, "-o", netPrefix + ".net.xml"] + edgeFilter):
-                        print("Error generating %s.net.xml, maybe it does not contain infrastructure for '%s'." %
-                              (netPrefix, mode))
-                        continue
-                typedNets[mode] = (inp, netPrefix)
-    return edgeMap, invEdgeMap, typedNets
+        subprocess.call(netcCall + ["-s", options.network, "-o", noIntNet])
+    return noIntNet
 
 
-def traceMap(options, veh2mode, typedNets, fixedStops, stopLookup, invEdgeMap, radius=150):
+@benchmark
+def precomputeRoutes(options, net, modePreferences, noIntNet, veh2mode, fixedStops, stopLookup, radius, geoRoutes):
+    tripfile = options.bulkPrefix + ".trips.xml"
+    tripIndex = 0
+    outf = open(tripfile, 'w')
+    sumolib.writeXMLHeader(outf, "$Id$", "routes", options=options)
+    nTripSources = 0
+    disconnected = set()
+    for time, mode in enumerate(sorted(geoRoutes.keys())):
+        seen = set()
+        seenSources = set()
+        outf.write('    <vType id="%s" vClass="%s"/>\n' % (mode, OSM2SUMO_MODES[mode]))
+        traceCache = set()
+        vclass = OSM2SUMO_MODES.get(mode)
+        mode_edges = set([e for e in net.getEdges() if e.allows(vclass)])
+        netBox = net.getBBoxXY()
+
+        for tid, stops in geoRoutes[mode].items():
+            trace = tuple(net.convertLonLat2XY(s.lon, s.lat) for s in stops)
+            if trace in traceCache:
+                continue
+            traceCache.add(trace)
+            minX, minY, maxX, maxY = sumolib.geomhelper.addToBoundingBox(trace)
+            if (minX < netBox[1][0] + radius and minY < netBox[1][1] + radius and
+                    maxX > netBox[0][0] - radius and maxY > netBox[0][1] - radius):
+                vias = {}
+                if stopLookup.hasCandidates():
+                    for idx, xy in enumerate(trace):
+                        candidates = stopLookup.getCandidates(xy, options.radius)
+                        if candidates:
+                            all_edges = [net.getEdge(sumolib._laneID2edgeID(stop.lane)) for stop in candidates]
+                            vias[idx] = [e for e in all_edges if e in mode_edges]
+                for idx in range(len(trace)):
+                    fixed = fixedStops.get("%s.%s" % (tid, idx))
+                    if fixed:
+                        vias[idx] = [net.getEdge(sumolib._laneID2edgeID(fixed.lane))]
+                    elif idx not in vias:
+                        x, y = trace[idx]
+                        vias[idx] = [e for e, d in net.getNeighboringEdges(x, y, radius, False) if e.allows(vclass)]
+
+                for idx in range(1, len(trace)):
+                    for src in vias[idx - 1]:
+                        seenSources.add(src)
+                        for dest in vias[idx]:
+                            if src == dest:
+                                continue
+                            if (src, dest) in seen:
+                                continue
+                            seen.add((src, dest))
+                            disconnected.add((src, dest, mode))
+                            outf.write('    <trip id="%s" depart="%s" from="%s" to="%s" type="%s"/>\n' % (
+                                tripIndex, 3600 * time, src.getID(), dest.getID(), mode))
+                            tripIndex += 1
+        nTripSources += len(seenSources)
+    outf.write('</routes>\n')
+    outf.close()
+
+    addfile = options.bulkPrefix + ".add.xml"
+    with open(addfile, 'w') as outf:
+        sumolib.writeXMLHeader(outf, "$Id$", "additional", options=options)
+        for mode, prefs in modePreferences.items():
+            for routingType, prio in prefs.items():
+                outf.write('    <preference routingType="%s" vTypes="%s" priority="%s"/>\n' % (
+                    routingType, mode, prio))
+        outf.write('</additional>\n')
+
+    if options.verbose:
+        print("precomputing %s trips from %s sources" % (tripIndex, nTripSources))
+
+    routefile = options.bulkPrefix + ".rou.xml"
+    duaCall = [sumolib.checkBinary("duarouter"), "-n", noIntNet, "-r", tripfile,
+               "-o", routefile, "--alternatives-output", "NUL",
+               "-a", addfile,
+               "--bulk-routing",
+               "--weights.reversal-penalty", str(options.reversalPenalty),
+               "--no-step-log",
+               "--no-warnings",
+               "--routing-threads", str(options.bulkThreads),
+               "--ignore-errors",
+               "--log", options.bulkPrefix + ".log",
+               "--verbose"]
+    subprocess.call(duaCall, stdout=subprocess.DEVNULL)
+    net.initRoutingCache(nTripSources)
+
+    lastMode = None
+    for vehicle, route in sumolib.xml.parse_fast_nested(routefile, 'vehicle', ['id', 'type'], 'route', ['edges']):
+        if lastMode != vehicle.type:
+            #  cache costs because the vehicles are grouped by mode
+            lastMode = vehicle.type
+            prefs = modePreferences[vehicle.type]
+            for e in net.getEdges():
+                e._costCache = e.getLength() / (prefs.get(e.getRoutingType(), 1.0) * e.getSpeed())
+
+        vClass = OSM2SUMO_MODES[vehicle.type]
+        edgeIDs = route.edges.split()
+        edges = [net.getEdge(e) for e in edgeIDs]
+        assert len(edges) >= 2
+        fromEdge = edges[0]
+        toEdge = edges[-1]
+        disconnected.remove((fromEdge, toEdge, vehicle.type))
+        # getOptimalPath computes raw costs from end of origin edge
+        # to end of destination edge (see finalizeCosts)
+        cost = -edges[0]._costCache
+        prev = None
+        for i, edge in enumerate(edges):
+            cost += edge._costCache
+            if prev is not None and prev == edge.getBidi():
+                cost += options.reversalPenalty
+            prev = edge
+        net.cacheRoute(fromEdge, toEdge, True, vClass, cost, edges)
+
+    for fromEdge, toEdge, mode in disconnected:
+        vClass = OSM2SUMO_MODES[mode]
+        net.cacheRoute(fromEdge, toEdge, True, vClass, PRACTICAL_INFINITY, None)
+
+
+@benchmark
+def traceMap(options, net, modePreferences, veh2mode, fixedStops, stopLookup, radius, geoRoutes):
     if options.poiOut is not None:
         colorgen = sumolib.miscutils.Colorgen(('random', 1, 1))
         outf = open(options.poiOut, 'w')
         sumolib.writeXMLHeader(outf, "$Id$", "additional", options=options)
 
     routes = collections.OrderedDict()
-    for mode in sorted(typedNets.keys()):
-        vclass = gtfs2osm.OSM2SUMO_MODES.get(mode)
+    for mode in sorted(geoRoutes.keys()):
+        vclass = OSM2SUMO_MODES.get(mode)
+        preferences = modePreferences[mode]
         if options.verbose:
             print("mapping", mode)
-        net = sumolib.net.readNet(os.path.join(options.network_split, mode + ".net.xml"), maxcache=options.maxcache)
-        mode_edges = set([e.getID() for e in net.getEdges()])
+        mode_edges = set([e.getID() for e in net.getEdges() if e.allows(vclass)])
         netBox = net.getBBoxXY()
         numTraces = 0
         numRoutes = 0
         cacheHits = 0
-        filePath = os.path.join(options.fcd, mode + ".fcd.xml")
-        if not os.path.exists(filePath):
-            return []
-        traces = tracemapper.readFCD(filePath, net, True)
         traceCache = {}
-        preferences = {}
-        if mode in ['train', 'light_rail', 'subway', 'tram'] and options.rpFactor is not None:
-            for i in range(5):
-                alpha = (4 - i) / 4
-                preferences[str(i)] = alpha * 1 / (1 + options.rpFactor) + (1 - alpha)
-
-        for tid, trace in traces:
-            trace = tuple(trace)
+        for tid, stops in geoRoutes[mode].items():
+            trace = tuple(net.convertLonLat2XY(s.lon, s.lat) for s in stops)
             if options.poiOut is not None:
                 for idx, pos in enumerate(trace):
                     outf.write('    <poi id="%s:%s" x="%.2f" y="%.2f" color="%s"/>\n' % (
@@ -246,14 +343,16 @@ def traceMap(options, veh2mode, typedNets, fixedStops, stopLookup, invEdgeMap, r
                     for idx, xy in enumerate(trace):
                         candidates = stopLookup.getCandidates(xy, options.radius)
                         if candidates:
-                            all_edges = [invEdgeMap[sumolib._laneID2edgeID(stop.lane)] for stop in candidates]
+                            all_edges = [sumolib._laneID2edgeID(stop.lane) for stop in candidates]
                             vias[idx] = [e for e in all_edges if e in mode_edges]
                 for idx in range(len(trace)):
                     fixed = fixedStops.get("%s.%s" % (tid, idx))
                     if fixed:
-                        vias[idx] = [invEdgeMap[sumolib._laneID2edgeID(fixed.lane)]]
+                        vias[idx] = [sumolib._laneID2edgeID(fixed.lane)]
                 if trace in traceCache:
                     mappedRoute, indices = traceCache[trace]
+                    # use an indepedent copy in case the route gets repaired and indices updated later in map_stops
+                    indices = indices[:]
                     cacheHits += 1
                 else:
                     detours = []
@@ -262,7 +361,7 @@ def traceMap(options, veh2mode, typedNets, fixedStops, stopLookup, invEdgeMap, r
                                                          fillGaps=options.fill_gaps, gapPenalty=5000.,
                                                          vClass=vclass, vias=vias,
                                                          fastest=True,
-                                                         reversalPenalty=1000.,
+                                                         reversalPenalty=options.reversalPenalty,
                                                          resultDetours=detours,
                                                          preferences=preferences,
                                                          distPenalty=options.distPenalty,
@@ -314,190 +413,219 @@ def generate_polygons(net, routes, outfile):
         outf.write('</polygons>\n')
 
 
-def map_stops(options, net, routes, rout, edgeMap, fixedStops, stopLookup):
+def estimateTime(net, decel, time, edges):
+    e = None
+    for i, eID in enumerate(edges):
+        e = net.getEdge(eID)
+        time += e.getLength() / e.getSpeed()
+        if i == 0:
+            # initial acceleration
+            time += e.getSpeed()
+    # final deceleration
+    time += e.getSpeed() / decel
+    return time
+
+
+def map_stops(options, net, routes, rout, fixedStops, stopLookup, geoRoutes):
+    MappedStop = namedtuple("MappedStop", ["id", "arrival", "until", "name", "block", "isParking"])
     stops = collections.defaultdict(list)
     stopDesc = collections.defaultdict(list)  # laneID -> [(typ, id, start, end, stopName, childs)]
+    stopID2Lane = dict()
     rid = None
-    for inp in sorted(glob.glob(os.path.join(options.fcd, "*.fcd.xml"))):
-        mode = os.path.basename(inp)[:-8]
-        vclass = gtfs2osm.OSM2SUMO_MODES.get(mode)
-        typedNetFile = os.path.join(options.network_split, mode + ".net.xml")
-        if not os.path.exists(typedNetFile):
-            print("Warning! No net", typedNetFile, file=sys.stderr)
-            continue
-        if options.verbose:
-            print("Reading", typedNetFile)
-        typedNet = sumolib.net.readNet(typedNetFile)
+    for mode in sorted(geoRoutes.keys()):
+        vclass = OSM2SUMO_MODES.get(mode)
+        decel = SUMO_DECEL[vclass]
         seen = set()
         fixed = {}
-        lastUntil = None
+        lastUntil = 0
         lastStop = None
-        # Read the extended FCD format that includes the GTFS ID of the stop that the vehicle called in
-        for veh in sumolib.xml.parse_fast(inp, "vehicle", ("id", "x", "y", "until", "name", "gtfsid", "block",
-                                                           "fareZone", "fareSymbol", "startFare")):
-            stopName = veh.attr_name
-            block = veh.block
-            until = intIfPossible(parseTime(veh.until))
-            childs = []
-            if veh.fareZone:
-                childs += ['        <param key="fareZone" value="%s"/>\n' % veh.fareZone,
-                           '        <param key="fareSymbol" value="%s"/>\n' % veh.fareSymbol,
-                           '        <param key="startFare" value="%s"/>\n' % veh.startFare]
-            if rid != veh.id:
-                lastIndex = 0
-                lastPos = -1
-                rid = veh.id
-                stopIndex = 0
-            else:
-                stopIndex += 1
+        for rid, locations in geoRoutes[mode].items():
             if rid not in routes:
                 if options.warn_unmapped and rid not in seen:
                     print("Warning! Not mapped", rid, file=sys.stderr)
                     seen.add(rid)
                 continue
-            if rid not in fixed:
-                route, indices = routes[rid]
-                routeFixed = [route[0]]
-                startIndex = 0
-                i = 1
-                for routeEdgeID in route[1:]:
-                    path, _ = typedNet.getShortestPath(typedNet.getEdge(routeFixed[-1]),
-                                                       typedNet.getEdge(routeEdgeID),
-                                                       vClass=vclass)
-                    if path is None or len(path) > options.fill_gaps + 2:
-                        error = "no path found" if path is None else "path too long (%s)" % len(path)
-                        print("Warning! Disconnected route '%s' between '%s' and '%s', %s. Keeping longer part." %
-                              (rid, edgeMap.get(routeFixed[-1]), edgeMap.get(routeEdgeID), error), file=sys.stderr)
-                        if len(routeFixed) > len(route) // 2:
-                            break
-                        routeFixed = [routeEdgeID]
-                        startIndex = i
-                    else:
-                        added = len(path) - 2
-                        if len(path) > 2:
-                            print("Warning! Fixed route %s between %s and %s (added edges: %s)" % (
-                                rid, edgeMap.get(routeFixed[-1]), edgeMap.get(routeEdgeID), len(path)),
-                                file=sys.stderr)
-                            if added > 0:
-                                for j, index in enumerate(indices):
-                                    if index is not None and index >= i:
-                                        indices[j] += added
-                                i += added
-                        routeFixed += [e.getID() for e in path[1:]]
-                    i += 1
-                for j, index in enumerate(indices):
-                    if index is not None:
-                        newIndex = index - startIndex
-                        if 0 <= newIndex < len(routeFixed):
-                            indices[j] = newIndex
+            lastIndex = 0
+            lastPos = -1
+            for stopIndex, s in enumerate(locations):
+                childs = []
+                if s.fareZone:
+                    childs += ['        <param key="fareZone" value="%s"/>\n' % s.fareZone,
+                               '        <param key="fareSymbol" value="%s"/>\n' % s.fareSymbol,
+                               '        <param key="startFare" value="%s"/>\n' % s.startFare]
+                if rid not in fixed:
+                    route, indices = routes[rid]
+                    routeFixed = [route[0]]
+                    startIndex = 0
+                    i = 1
+                    for routeEdgeID in route[1:]:
+                        path, _ = net.getShortestPath(net.getEdge(routeFixed[-1]),
+                                                      net.getEdge(routeEdgeID),
+                                                      vClass=vclass)
+                        if path is None or len(path) > options.fill_gaps + 2:
+                            error = "no path found" if path is None else "path too long (%s)" % len(path)
+                            print("Warning! Disconnected route '%s' between '%s' and '%s', %s. Keeping longer part." %
+                                  (rid, routeFixed[-1], routeEdgeID, error), file=sys.stderr)
+                            if len(routeFixed) > len(route) // 2:
+                                break
+                            routeFixed = [routeEdgeID]
+                            startIndex = i
                         else:
-                            indices[j] = None
-                routes[rid] = routeFixed, indices
-                fixed[rid] = [edgeMap[e] for e in routeFixed], indices
-            route, indices = fixed[rid]
-            if mode in ("bus", "trolleybus"):
-                stopLength = options.bus_stop_length
-            elif mode == "tram":
-                stopLength = options.tram_stop_length
-            else:
-                stopLength = options.train_stop_length
-            if options.use_gtfs_stopids:
-                stop = "gtfs_%s" % veh.gtfsid
-            else:
-                # This is the original
-                stop = "%s.%s" % (rid, stopIndex)
-            if stop in fixedStops:
-                s = fixedStops[stop]
-                laneID, start, end = s.lane, float(s.startPos), float(s.endPos)
-            else:
-                result = None
-                candidate_edges = route[lastIndex:]
-                if stopIndex < len(indices):
-                    if indices[stopIndex] is None:
-                        candidate_edges = []
-                    else:
-                        candidate_edges = [route[indices[stopIndex]]]
-                        e = net.getEdge(candidate_edges[0])
-                        if indices[stopIndex] + 1 < len(route) and len(e.getOutgoing()) == 1:
-                            # also accept the next downstream edge if it is the only follower
-                            # this helps to prevent matching to very short junction edges
-                            candidate_edges += [route[indices[stopIndex] + 1]]
-                if stopLookup.hasCandidates():
-                    xy = net.convertLonLat2XY(float(veh.x), float(veh.y))
-                    candidates = stopLookup.getCandidates(xy, options.radius)
-                    if candidates:
-                        on_route = [s for s in candidates if sumolib._laneID2edgeID(s.lane) in candidate_edges]
-                        if on_route:
-                            bestDist = 1e3 * options.radius
-                            for stopObj in on_route:
-                                lane = net.getLane(stopObj.lane)
-                                if not lane.allows(vclass):
-                                    for lane2 in lane.getEdge().getLanes():
-                                        if lane2.allows(vclass):
-                                            print("Warning! Fixed lane of loaded stop", stopObj.id, file=sys.stderr)
-                                            lane = lane2
-                                if not lane.allows(vclass):
-                                    print("Warning! Unable to fix lane of loaded stop", stopObj.id, file=sys.stderr)
-                                    continue
+                            added = len(path) - 2
+                            if len(path) > 2:
+                                print("Warning! Fixed route %s between %s and %s (added edges: %s)" % (
+                                    rid, routeFixed[-1], routeEdgeID, len(path)),
+                                    file=sys.stderr)
+                                if added > 0:
+                                    for j, index in enumerate(indices):
+                                        if index is not None and index >= i:
+                                            indices[j] += added
+                                    i += added
+                            routeFixed += [e.getID() for e in path[1:]]
+                        i += 1
+                    for j, index in enumerate(indices):
+                        if index is not None:
+                            newIndex = index - startIndex
+                            if 0 <= newIndex < len(routeFixed):
+                                indices[j] = newIndex
+                            else:
+                                indices[j] = None
+                    routes[rid] = routeFixed, indices
+                    fixed[rid] = routeFixed, indices
+                route, indices = fixed[rid]
+                if mode in ("bus", "trolleybus"):
+                    stopLength = options.bus_stop_length
+                elif mode == "tram":
+                    stopLength = options.tram_stop_length
+                else:
+                    stopLength = options.train_stop_length
+                if options.use_gtfs_stopids:
+                    stop = "gtfs_%s" % s.gtfsid
+                else:
+                    # This is the original
+                    stop = "%s.%s" % (rid, stopIndex)
+                if stop in fixedStops:
+                    fs = fixedStops[stop]
+                    laneID, start, end = fs.lane, float(fs.startPos), float(fs.endPos)
+                else:
+                    result = None
+                    candidate_edges = route[lastIndex:]
+                    if stopIndex < len(indices):
+                        if indices[stopIndex] is None:
+                            candidate_edges = []
+                        else:
+                            candidate_edges = [route[indices[stopIndex]]]
+                            e = net.getEdge(candidate_edges[0])
+                            if indices[stopIndex] + 1 < len(route) and len(e.getOutgoing()) == 1:
+                                # also accept the next downstream edge if it is the only follower
+                                # this helps to prevent matching to very short junction edges
+                                candidate_edges += [route[indices[stopIndex] + 1]]
+                    if stopLookup.hasCandidates():
+                        xy = net.convertLonLat2XY(s.lon, s.lat)
+                        candidates = stopLookup.getCandidates(xy, options.radius)
+                        if candidates:
+                            on_route = [s for s in candidates if sumolib._laneID2edgeID(s.lane) in candidate_edges]
+                            if on_route:
+                                bestDist = 1e3 * options.radius
+                                for stopObj in on_route:
+                                    lane = net.getLane(stopObj.lane)
+                                    if not lane.allows(vclass):
+                                        for lane2 in lane.getEdge().getLanes():
+                                            if lane2.allows(vclass):
+                                                print("Warning! Fixed lane of loaded stop", stopObj.id, file=sys.stderr)
+                                                lane = lane2
+                                    if not lane.allows(vclass):
+                                        print("Warning! Unable to fix lane of loaded stop", stopObj.id, file=sys.stderr)
+                                        continue
 
-                                endPos = float(stopObj.endPos)
-                                if (stopIndex > 0
-                                        and sumolib._laneID2edgeID(stopObj.lane) == route[lastIndex]
-                                        and lane.interpretOffset(endPos) < lane.interpretOffset(lastPos)):
-                                    continue
-                                dist = sumolib.geomhelper.distance(stopObj.center_xy, xy)
-                                if dist < bestDist:
-                                    bestDist = dist
-                                    result = (lane.getID(), float(stopObj.startPos), endPos)
-                if result is None and candidate_edges:
-                    result = gtfs2osm.getBestLane(net, veh.x, veh.y, options.radius, stopLength, options.center_stops,
-                                                  candidate_edges, gtfs2osm.OSM2SUMO_MODES[mode],
-                                                  (route[lastIndex], lastPos))
-                    if options.warn_unmapped and result is not None and stopLookup.hasCandidates():
-                        print("Warning! Adding stop at index %s that was not loaded for %s." % (
-                            stopIndex, veh), file=sys.stderr)
-                if result is None:
-                    if options.warn_unmapped:
-                        print("Warning! No stop at index %s for %s." % (stopIndex, veh), file=sys.stderr)
-                    continue
-                laneID, start, end = result
-            edgeID = laneID.rsplit("_", 1)[0]
-            lastIndex = route.index(edgeID, lastIndex)
-            lastPos = end
-            keep = True
-            typ = "busStop" if mode in ("bus", "trolleybus") else "trainStop"
-            isParking = options.busParking and mode == "bus"
-            for stopItem in stopDesc[laneID]:
-                otherStop, otherStart, otherEnd = stopItem[1:4]
-                if start < otherEnd <= end or otherStart < end <= otherEnd:  # stops overlap
-                    if end - start > otherEnd - otherStart:  # keep type and dimensions of the longer one
-                        stopItem[0] = typ
-                        stopItem[2] = start
-                        stopItem[3] = end
-                    keep = False
-                    stop = otherStop
-                    break
-            if ((options.parkingThreshold is not None
-                 and lastStop == stop
-                 and until - lastUntil >= options.parkingThreshold)):
-                isParking = True
-            if keep:
-                if not options.skip_access:
-                    childs += gtfs2osm.getAccess(net, veh.x, veh.y, options.access_radius, laneID)
-                if not options.overtake_right:
-                    lane = net.getLane(laneID)
-                    idx = lane.getIndex()
-                    edge = lane.getEdge()
-                    if not all([edge.getLane(i).allows("pedestrian") for i in range(idx)]):
-                        childs.append(u'        <param key="allowOvertakeRight" value="false"/>\n')
-                stopDesc[laneID].append([typ, stop, start, end, stopName, childs])
-            stops[rid].append((stop, until, stopName, block, isParking))
-            lastUntil = until
-            lastStop = stop
+                                    endPos = float(stopObj.endPos)
+                                    if (stopIndex > 0
+                                            and sumolib._laneID2edgeID(stopObj.lane) == route[lastIndex]
+                                            and lane.interpretOffset(endPos) < lane.interpretOffset(lastPos)):
+                                        continue
+                                    dist = sumolib.geomhelper.distance(stopObj.center_xy, xy)
+                                    if dist < bestDist:
+                                        bestDist = dist
+                                        result = (lane.getID(), float(stopObj.startPos), endPos)
+                    if result is None and candidate_edges:
+                        candidate_edges = [e for e in candidate_edges if e in route[lastIndex:]]
+                        result = gtfsutils.getBestLane(net, s.lon, s.lat, options.radius, stopLength,
+                                                       options.center_stops, candidate_edges, OSM2SUMO_MODES[mode],
+                                                       (route[lastIndex], lastPos))
+                        if options.warn_unmapped and result is not None and stopLookup.hasCandidates():
+                            print("Warning! Adding stop at index %s that was not loaded for %s %s." % (
+                                stopIndex, rid, s), file=sys.stderr)
+                    if result is None:
+                        if options.warn_unmapped:
+                            print("Warning! No stop at index %s for %s %s." % (stopIndex, rid, s), file=sys.stderr)
+                        continue
+                    laneID, start, end = result
+                edgeID = laneID.rsplit("_", 1)[0]
+                prevIndex = lastIndex
+                lastIndex = route.index(edgeID, lastIndex)
+                lastPos = end
+                keep = True
+                if (lastIndex > 0
+                        and net.getEdge(edgeID).getBidi() == net.getEdge(route[lastIndex - 1])):
+                    # stop before reversal to avoid skipping
+                    lastIndex -= 1
+                    edgeID = route[lastIndex]
+                    laneID = edgeID + "_0"
+                    edgeLength = net.getEdge(edgeID).getLength()
+                    start, end = edgeLength - end, edgeLength - start
+                    lastPos = end
+                    stop += ".reversed"
+                typ = "busStop" if mode in ("bus", "trolleybus") else "trainStop"
+                isParking = options.busParking and mode == "bus"
+                stopItemToPatch = None
+                for stopItem in stopDesc[laneID]:
+                    otherStop, otherStart, otherEnd = stopItem[1:4]
+                    if start < otherEnd <= end or otherStart < end <= otherEnd:  # stops overlap
+                        if end - start > otherEnd - otherStart:  # keep type and dimensions of the longer one
+                            stopItem[0] = typ
+                            stopItem[2] = start
+                            stopItem[3] = end
+                        stopItemToPatch = stopItem
+                        keep = False
+                        stop = otherStop
+                        break
+                if ((options.parkingThreshold is not None
+                     and ((lastStop == stop and s.until - lastUntil >= options.parkingThreshold)
+                          or s.until - s.arrival >= options.parkingThreshold
+                          or (s.until - estimateTime(net, decel, lastUntil, route[prevIndex:lastIndex + 1])
+                              >= options.parkingThreshold)))):
+                    isParking = True
+                    if stopItemToPatch is not None:
+                        stopItemToPatch[-1] = isParking
+                if keep:
+                    if stop in stopID2Lane:
+                        oldID = stop
+                        if '#' in stop and stop.rsplit('#')[-1].isdigit():
+                            stop = "%s#%s" % (stop.rsplit('#')[0], int(stop.rsplit('#')[-1]) + 1)
+                        else:
+                            stop += "#1"
+                        print("Warning: GTFS stop_id '%s' occurs on lane '%s' and '%s', assigning new id '%s'." % (
+                            oldID, stopID2Lane[oldID], laneID, stop), file=sys.stderr)
+                    if not options.skip_access:
+                        childs += gtfsutils.getAccess(net, s.lon, s.lat, options.access_radius, laneID)
+                    if not options.overtake_right:
+                        lane = net.getLane(laneID)
+                        idx = lane.getIndex()
+                        edge = lane.getEdge()
+                        if not all([edge.getLane(i).allows("pedestrian") for i in range(idx)]):
+                            childs.append(u'        <param key="allowOvertakeRight" value="false"/>\n')
+                    stopDesc[laneID].append([typ, stop, start, end, s.name, childs, isParking])
+                    stopID2Lane[stop] = laneID
+                stops[rid].append(MappedStop(stop, s.arrival, s.until, s.name, s.block, isParking))
+                lastUntil = s.until
+                lastStop = stop
     for laneID, stopList in stopDesc.items():
-        for typ, stop, start, end, stopName, childs in stopList:
-            rout.write(u'    <%s id="%s" lane="%s" startPos="%.2f" endPos="%.2f" friendlyPos="true" name="%s"%s>\n' %
-                       (typ, stop, laneID, start, end, stopName, "" if childs else "/"))
+        for typ, stop, start, end, stopName, childs, isParking in stopList:
+            parkingLength = ''
+            if isParking and options.parkingLength > 0:
+                parkingLength = ' parkingLength="%s"' % options.parkingLength
+            rout.write(u'    <%s id="%s" lane="%s" startPos="%.2f" endPos="%.2f" friendlyPos="true" name="%s"%s%s>\n' %
+                       (typ, stop, laneID, start, end, stopName, parkingLength, "" if childs else "/"))
             for a in sorted(childs):
                 rout.write(a)
             if childs:
@@ -505,35 +633,33 @@ def map_stops(options, net, routes, rout, edgeMap, fixedStops, stopLookup):
     return stops
 
 
-def filter_trips(options, routes, stops, outf, begin, end):
+def filter_trips(options, routes, stops, outf, begin, end, vehicles):
     numDays = int(end) // 86400
     if end % 86400 != 0:
         numDays += 1
     vehDeparts = collections.defaultdict(lambda: [])
-    for inp in sorted(glob.glob(os.path.join(options.fcd, "*.rou.xml"))):
-        for veh in sumolib.xml.parse_fast_structured(inp, "vehicle", ("id", "route", "type", "depart", "line"),
-                                                     {"param": ["key", "value"]}):
-            if veh.route in routes and len(routes[veh.route][0]) > 0 and len(stops.get(veh.route, [])) > 1:
-                until = stops[veh.route][0][1]
-                tripID = veh.id
+    for mode in sorted(vehicles.keys()):
+        for veh in vehicles[mode]:
+            tripID, routeID, orig_depart, line, params = veh
+            if routeID in routes and len(routes[routeID][0]) > 0 and len(stops.get(routeID, [])) >= options.minStops:
+                until = stops[routeID][0].until
                 for d in range(numDays):
-                    depart = max(0, d * 86400 + int(veh.depart) + until - options.duration)
+                    depart = max(0, d * 86400 + orig_depart + until - options.duration)
                     if begin <= depart < end:
                         if d != 0 and tripID.endswith(".trimmed"):
                             # only add trimmed trips the first day
                             continue
-                        veh = veh._replace(id="%s.%s" % (tripID, d))
-                        vehDeparts[depart].append(veh)
+                        vehDeparts[depart].append((mode, "%s.%s" % (tripID, d), routeID, orig_depart, line, params))
 
     vehDeparts = list(vehDeparts.items())
     if options.sort:
         vehDeparts.sort()
     for depart, vehs in vehDeparts:
-        for veh in vehs:
+        for mode, tripID, routeID, orig_depart, line, params in vehs:
             outf.write(u'    <vehicle id="%s" route="%s" type="%s" depart="%s" line="%s">\n' %
-                       (veh.id, veh.route, veh.type, options.ft(depart), veh.line))
-            for p in veh.param:
-                outf.write(u'        <param key="%s" value="%s"/>\n' % p)
+                       (tripID, routeID, mode, options.ft(depart), line))
+            for k, v in params:
+                outf.write(u'        <param key="%s" value=%s/>\n' % (k, sumolib.xml.quoteattr(str(v), True)))
             outf.write(u'    </vehicle>\n')
 
 
@@ -575,9 +701,13 @@ def removeDoubleHypen(string):
 
 
 def main(options):
+    legacy_osm_routes = options.osm_routes and not options.stops
+    noIntNet = options.network if legacy_osm_routes else ensureNoInternal(options)
+
     if options.verbose:
         print('Loading net')
-    net = sumolib.net.readNet(options.network)
+    orignet = sumolib.net.readNet(options.network, maxcache=options.maxcache)
+    net = orignet if noIntNet == options.network else sumolib.net.readNet(noIntNet)
 
     if not options.bbox:
         bboxXY = net.getBBoxXY()
@@ -589,86 +719,80 @@ def main(options):
     if options.patchedStops:
         for stop in sumolib.xml.parse(options.patchedStops, ("busStop", "trainStop")):
             fixedStops[stop.id] = stop
-    legacy_osm_routes = options.osm_routes and not options.stops
     if legacy_osm_routes:
         # Import PT from GTFS and OSM routes
-        gtfsZip = zipfile.ZipFile(sumolib.openz(options.gtfs, mode="rb", tryGZip=False, printErrors=True))
-        routes, trips_on_day, shapes, stops, stop_times = gtfs2osm.import_gtfs(options, gtfsZip)
-        gtfsZip.fp.close()
-        if options.mergedCSVOutput:
-            full_data_merged = gtfs2fcd.get_merged_data(options)
-            full_data_merged.sort_values(by=['trip_id', 'stop_sequence'], inplace=True)
-            full_data_merged.to_csv(options.mergedCSVOutput, sep=";", index=False)
-
-        if routes.empty or trips_on_day.empty:
-            return
-        if shapes is None:
-            print('Warning: GTFS shapes file not found! Continuing mapping without shapes.', file=sys.stderr)
-        (gtfs_data, trip_list,
-            filtered_stops,
-            shapes, shapes_dict) = gtfs2osm.filter_gtfs(options, routes,
-                                                        trips_on_day, shapes,
-                                                        stops, stop_times)
-
-        osm_routes = gtfs2osm.import_osm(options, net)
-
-        (mapped_routes, mapped_stops,
-            missing_stops, missing_lines) = gtfs2osm.map_gtfs_osm(options, net, osm_routes, gtfs_data, shapes,
-                                                                  shapes_dict, filtered_stops)
-
-        gtfs2osm.write_gtfs_osm_outputs(options, mapped_routes, mapped_stops,
-                                        missing_stops, missing_lines,
-                                        gtfs_data, trip_list, shapes_dict, net)
-    if not legacy_osm_routes:
+        gtfs2osm.process(options, orignet)
+    else:
         veh2mode = {}
-        # Import PT from GTFS
-        if not options.skip_fcd:
-            if not gtfs2fcd.main(options):
-                print("Warning! GTFS data did not contain any trips with stops within the given bounding box area.",
-                      file=sys.stderr)
-                return
-        edgeMap, invEdgeMap, typedNets = splitNet(options)
-        if not gtfs2fcd.dataAvailable(options):
+        full_data_merged = gtfsutils.loadGTFS(options)
+        if full_data_merged.empty:
+            print("Warning! GTFS data did not contain any trips with stops within the given bounding box area.",
+                  file=sys.stderr)
+            return
+        vehicles, geoRoutes = gtfs2fcd.groupRoutes(options, full_data_merged)
+
+        if not geoRoutes:
             print("Warning! No infrastructure for the given modes %s." % options.modes, file=sys.stderr)
             return
-        routes = traceMap(options, veh2mode, typedNets, fixedStops, stopLookup, invEdgeMap, options.radius)
+        gtfsutils.write_vtypes(options, sorted(vehicles.keys()))
+
+        modePreferences = collections.defaultdict(dict)
+        if options.rpFactor is not None:
+            for mode in ['train', 'light_rail', 'subway', 'tram']:
+                for i in range(5):
+                    alpha = (4 - i) / 4
+                    modePreferences[mode][str(i)] = alpha * 1 / (1 + options.rpFactor) + (1 - alpha)
+        if options.bulkPrefix:
+            precomputeRoutes(options, net, modePreferences, noIntNet, veh2mode,
+                             fixedStops, stopLookup, options.radius, geoRoutes)
+        routes = traceMap(options, net, modePreferences, veh2mode, fixedStops, stopLookup, options.radius, geoRoutes)
 
         if options.poly_output:
             generate_polygons(net, routes, options.poly_output)
         with sumolib.openz(options.additional_output, mode='w') as aout:
             sumolib.xml.writeHeader(aout, os.path.basename(__file__), "additional", options=options)
-            stops = map_stops(options, net, routes, aout, edgeMap, fixedStops, stopLookup)
+            stops = map_stops(options, orignet, routes, aout, fixedStops, stopLookup, geoRoutes)
             aout.write(u'</additional>\n')
         with sumolib.openz(options.route_output, mode='w') as rout:
             sumolib.xml.writeHeader(rout, os.path.basename(__file__), "routes", options=options)
             for vehID, (edges, indices) in routes.items():
                 if edges:
-                    writeRoute(options, rout, vehID, edges, stops, edgeMap)
+                    if len(stops[vehID]) < options.minStops:
+                        print("Warning! Dropping %s with Only %s stops." % (vehID, len(stops[vehID])), file=sys.stderr)
+                    else:
+                        writeRoute(options, rout, vehID, edges, stops)
                 else:
                     print("Warning! Empty route for %s." % vehID, file=sys.stderr)
-            filter_trips(options, routes, stops, rout, options.begin, options.end)
+            filter_trips(options, routes, stops, rout, options.begin, options.end, vehicles)
             rout.write(u'</routes>\n')
 
 
-def writeRoute(options, rout, vehID, edges, stops, edgeMap):
+def writeRoute(options, rout, vehID, edges, stops):
     ft = options.ft
-    rout.write(u'    <route id="%s" edges="%s">\n' % (vehID, " ".join([edgeMap[e] for e in edges])))
+    rout.write(u'    <route id="%s" edges="%s">\n' % (vehID, " ".join(edges)))
+    # trip arrival/until times are already shift to be zero-based in groupRoutes().
+    # However, when the network bounding box does not contain the first stop(s)
+    # this isn't enough and we need to shift again.
     offset = None
     isJoined = False
     lastTripId = None
     if options.joinBlocks:
         # if multiple trip_id share the same block_id, this is treated by swapping trip_id and block_id, hence we can
         # read the changing trip_ids out of the block attribute
-        blocks = set([stop[3] for stop in stops[vehID]])
+        blocks = set([s.block for s in stops[vehID]])
         isJoined = len(blocks) > 1
-    for stopID, until, name, blockID, isParking in stops[vehID]:
-        tripId = ' tripId="%s"' % blockID if isJoined and lastTripId != blockID else ''
-        parking = ' parking="true"' if isParking else ""
+    for s in stops[vehID]:
+        tripId = ' tripId="%s"' % s.block if isJoined and lastTripId != s.block else ''
+        parking = ' parking="true"' if s.isParking else ""
         if offset is None:
-            offset = until
-        rout.write(u'        <stop busStop="%s" duration="%s" until="%s"%s%s/> <!-- %s -->\n' %
-                   (stopID, ft(options.duration), ft(until - offset), parking, tripId,
-                    removeDoubleHypen(name)))
+            offset = s.until
+        # ensure arrival preceeds until by at least duration
+        until = s.until - offset
+        arrival = 'arrival="%s" ' % ft(
+            max(0, min(s.arrival - offset, until - options.duration))) if options.writeArrival else ""
+        rout.write(u'        <stop busStop="%s" %sduration="%s" until="%s"%s%s/> <!-- %s -->\n' %
+                   (s.id, arrival, ft(options.duration), ft(until), parking, tripId,
+                    removeDoubleHypen(s.name)))
     rout.write(u'    </route>\n')
 
 

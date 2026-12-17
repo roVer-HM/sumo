@@ -24,9 +24,9 @@ set_target_properties(testlibsumostatic PROPERTIES OUTPUT_NAME testlibsumostatic
 set_target_properties(testlibsumostatic PROPERTIES OUTPUT_NAME_DEBUG testlibsumostatic${BINARY_SUFFIX}D)
 set_property(TARGET testlibsumostatic PROPERTY FOLDER "test_exe")
 if (FOX_FOUND)
-    target_link_libraries(testlibsumostatic ${sumoguilibs} libsumoguistatic)
+    target_link_libraries(testlibsumostatic ${sumo_gui_exe_libs})
 else ()
-    target_link_libraries(testlibsumostatic ${sumolibs} libsumostatic)
+    target_link_libraries(testlibsumostatic ${sumo_exe_libs})
 endif()
 add_test(NAME libsumostatictest COMMAND $<TARGET_FILE:testlibsumostatic>)
 
@@ -36,3 +36,5 @@ set_target_properties(testlibtraci PROPERTIES OUTPUT_NAME_DEBUG testlibtraci${BI
 set_property(TARGET testlibtraci PROPERTY FOLDER "test_exe")
 target_link_libraries(testlibtraci libtracicpp)
 add_test(NAME libtracitest COMMAND $<TARGET_FILE:testlibtraci> $<TARGET_FILE:sumo> -c ${CMAKE_SOURCE_DIR}/docs/examples/sumo/hokkaido/test.sumocfg)
+
+set_tests_properties(libsumotest libsumostatictest libtracitest PROPERTIES TIMEOUT 60)

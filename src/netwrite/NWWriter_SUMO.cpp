@@ -21,16 +21,18 @@
 // Exporter writing networks using the SUMO format
 /****************************************************************************/
 #include <config.h>
+
 #include <cmath>
 #include <algorithm>
 #include <utils/options/OptionsCont.h>
-#include <utils/iodevices/OutputDevice.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/common/iodevices/OutputDevice.h>
+#include <utils/sysframe/GeoConvHelper.h>
 #include <utils/common/ToString.h>
 #include <utils/common/MsgHandler.h>
 #include <utils/common/StringUtils.h>
 #include <utils/common/SUMOVehicleClass.h>
 #include <utils/geom/GeomConvHelper.h>
+#include <utils/sysframe/XMLHelpers.h>
 #include <netbuild/NBEdge.h>
 #include <netbuild/NBEdgeCont.h>
 #include <netbuild/NBNode.h>
@@ -40,6 +42,7 @@
 #include <netbuild/NBDistrict.h>
 #include <netbuild/NBHelpers.h>
 #include "NWFrame.h"
+#include "NWWriter_DlrNavteq.h"
 #include "NWWriter_SUMO.h"
 
 
@@ -413,7 +416,7 @@ NWWriter_SUMO::writeInternalEdges(OutputDevice& into, const NBEdgeCont& ec, cons
                               NBEdge::UNSPECIFIED_OFFSET, NBEdge::UNSPECIFIED_OFFSET,
                               StopOffset(), width, k.viaShape, &k,
                               MAX2(k.viaLength, POSITION_EPS), // microsim needs positive length
-                              0, "", "");
+                              k.internalViaLaneIndex, "", "");
                 }
                 into.closeTag();
             }
@@ -421,10 +424,8 @@ NWWriter_SUMO::writeInternalEdges(OutputDevice& into, const NBEdgeCont& ec, cons
     }
     // write pedestrian crossings
     const double crossingSpeed = OptionsCont::getOptions().getFloat("default.crossing-speed");
-    for (auto c : n.getCrossings()) {
-        into.openTag(SUMO_TAG_EDGE);
-        into.writeAttr(SUMO_ATTR_ID, c->id);
-        into.writeAttr(SUMO_ATTR_FUNCTION, SumoXMLEdgeFunc::CROSSING);
+    for (const NBNode::Crossing* c : n.getCrossings()) {
+        into.openTag(SUMO_TAG_EDGE).writeAttr(SUMO_ATTR_ID, c->id).writeAttr(SUMO_ATTR_FUNCTION, SumoXMLEdgeFunc::CROSSING);
         into.writeAttr(SUMO_ATTR_CROSSING_EDGES, c->edges);
         writeLane(into, c->id + "_0", crossingSpeed, NBEdge::UNSPECIFIED_FRICTION, SVC_PEDESTRIAN, 0, SVCAll, SVCAll,
                   NBEdge::UNSPECIFIED_OFFSET, NBEdge::UNSPECIFIED_OFFSET,
@@ -434,12 +435,8 @@ NWWriter_SUMO::writeInternalEdges(OutputDevice& into, const NBEdgeCont& ec, cons
     }
     // write pedestrian walking areas
     const double walkingareaSpeed = OptionsCont::getOptions().getFloat("default.walkingarea-speed");
-    const std::vector<NBNode::WalkingArea>& WalkingAreas = n.getWalkingAreas();
-    for (std::vector<NBNode::WalkingArea>::const_iterator it = WalkingAreas.begin(); it != WalkingAreas.end(); it++) {
-        const NBNode::WalkingArea& wa = *it;
-        into.openTag(SUMO_TAG_EDGE);
-        into.writeAttr(SUMO_ATTR_ID, wa.id);
-        into.writeAttr(SUMO_ATTR_FUNCTION, SumoXMLEdgeFunc::WALKINGAREA);
+    for (const NBNode::WalkingArea& wa : n.getWalkingAreas()) {
+        into.openTag(SUMO_TAG_EDGE).writeAttr(SUMO_ATTR_ID, wa.id).writeAttr(SUMO_ATTR_FUNCTION, SumoXMLEdgeFunc::WALKINGAREA);
         writeLane(into, wa.id + "_0", walkingareaSpeed, NBEdge::UNSPECIFIED_FRICTION, SVC_PEDESTRIAN, 0, SVCAll, SVCAll,
                   NBEdge::UNSPECIFIED_OFFSET, NBEdge::UNSPECIFIED_OFFSET,
                   StopOffset(), wa.width, wa.shape, nullptr, wa.length, 0, "", "", false, wa.hasCustomShape);
@@ -539,7 +536,7 @@ NWWriter_SUMO::writeEdge(OutputDevice& into, const NBEdge& e, bool noNames, Lane
                   length, i, l.oppositeID, l.type, l.accelRamp, l.customShape.size() > 0);
     }
     // close the edge
-    e.writeParams(into);
+    XMLHelpers::writeParams(into, e);
     into.closeTag();
 }
 
@@ -562,9 +559,9 @@ NWWriter_SUMO::writeLane(OutputDevice& into, const std::string& lID,
     into.writeAttr(SUMO_ATTR_INDEX, index);
     // write the list of allowed/disallowed vehicle classes
     if (permissions != SVC_UNSPECIFIED) {
-        writePermissions(into, permissions);
+        XMLHelpers::writePermissions(into, permissions);
     }
-    writePreferences(into, preferred);
+    XMLHelpers::writePreferences(into, preferred);
     // some further information
     into.writeAttr(SUMO_ATTR_SPEED, MAX2(0.0, speed));
     if (friction != NBEdge::UNSPECIFIED_FRICTION) {
@@ -613,7 +610,7 @@ NWWriter_SUMO::writeLane(OutputDevice& into, const std::string& lID,
     }
 
     if (params != nullptr) {
-        params->writeParams(into);
+        XMLHelpers::writeParams(into, *params);
     }
 
     into.closeTag();
@@ -694,7 +691,7 @@ NWWriter_SUMO::writeJunction(OutputDevice& into, const NBNode& n) {
         // write right-of-way logics
         n.writeLogic(into);
     }
-    n.writeParams(into);
+    XMLHelpers::writeParams(into, n);
     into.closeTag();
 }
 
@@ -758,58 +755,30 @@ NWWriter_SUMO::writeInternalNodes(OutputDevice& into, const NBNode& n) {
 
 void
 NWWriter_SUMO::writeConnection(OutputDevice& into, const NBEdge& from, const NBEdge::Connection& c,
-                               bool includeInternal, ConnectionStyle style, bool geoAccuracy) {
-    assert(c.toEdge != 0);
+                               bool includeInternal, ConnectionStyle style, bool useGeo, bool geoAccuracy) {
+    assert(c.toEdge != nullptr);
     into.openTag(SUMO_TAG_CONNECTION);
     into.writeAttr(SUMO_ATTR_FROM, from.getID());
     into.writeAttr(SUMO_ATTR_TO, c.toEdge->getID());
     into.writeAttr(SUMO_ATTR_FROM_LANE, c.fromLane);
     into.writeAttr(SUMO_ATTR_TO_LANE, c.toLane);
     if (style != TLL) {
-        if (c.mayDefinitelyPass) {
-            into.writeAttr(SUMO_ATTR_PASS, c.mayDefinitelyPass);
-        }
-        if (c.keepClear == KEEPCLEAR_FALSE) {
-            into.writeAttr<bool>(SUMO_ATTR_KEEP_CLEAR, false);
-        }
-        if (c.contPos != NBEdge::UNSPECIFIED_CONTPOS) {
-            into.writeAttr(SUMO_ATTR_CONTPOS, c.contPos);
-        }
-        if (c.permissions != SVC_UNSPECIFIED) {
-            writePermissions(into, c.permissions);
-        }
-        if (c.changeLeft != SVC_UNSPECIFIED && c.changeLeft != SVCAll && c.changeLeft != SVC_IGNORING) {
-            into.writeAttr(SUMO_ATTR_CHANGE_LEFT, getVehicleClassNames(c.changeLeft));
-        }
-        if (c.changeRight != SVC_UNSPECIFIED && c.changeRight != SVCAll && c.changeRight != SVC_IGNORING) {
-            into.writeAttr(SUMO_ATTR_CHANGE_RIGHT, getVehicleClassNames(c.changeRight));
-        }
-        if (c.speed != NBEdge::UNSPECIFIED_SPEED) {
-            into.writeAttr(SUMO_ATTR_SPEED, c.speed);
-        }
-        if (c.customLength != NBEdge::UNSPECIFIED_LOADED_LENGTH) {
-            into.writeAttr(SUMO_ATTR_LENGTH, c.customLength);
-        }
-        if (c.customShape.size() != 0) {
-            if (geoAccuracy) {
-                into.setPrecision(gPrecisionGeo);
-            }
-            into.writeAttr(SUMO_ATTR_SHAPE, c.customShape);
-            if (geoAccuracy) {
-                into.setPrecision();
-            }
-        }
-        if (c.uncontrolled != false) {
-            into.writeAttr(SUMO_ATTR_UNCONTROLLED, c.uncontrolled);
-        }
-        if (c.indirectLeft != false) {
-            into.writeAttr(SUMO_ATTR_INDIRECT, c.indirectLeft);
-        }
-        if (c.edgeType != "") {
-            into.writeAttr(SUMO_ATTR_TYPE, c.edgeType);
-        }
+        into.writeOptionalAttr(SUMO_ATTR_PASS, c.mayDefinitelyPass, !c.mayDefinitelyPass);
+        into.writeOptionalAttr<bool>(SUMO_ATTR_KEEP_CLEAR, false, c.keepClear != KEEPCLEAR_FALSE);
+        into.writeOptionalAttr(SUMO_ATTR_CONTPOS, c.contPos, c.contPos == NBEdge::UNSPECIFIED_CONTPOS);
+        XMLHelpers::writePermissions(into, c.permissions);
+        const bool changeLeft = (c.changeLeft != SVC_UNSPECIFIED && c.changeLeft != SVCAll && c.changeLeft != SVC_IGNORING);
+        into.writeOptionalAttr(SUMO_ATTR_CHANGE_LEFT, getVehicleClassNames(c.changeLeft), !changeLeft);
+        const bool changeRight = (c.changeRight != SVC_UNSPECIFIED && c.changeRight != SVCAll && c.changeRight != SVC_IGNORING);
+        into.writeOptionalAttr(SUMO_ATTR_CHANGE_RIGHT, getVehicleClassNames(c.changeRight), !changeRight);
+        into.writeOptionalAttr(SUMO_ATTR_SPEED, c.speed, c.speed == NBEdge::UNSPECIFIED_SPEED);
+        into.writeOptionalAttr(SUMO_ATTR_LENGTH, c.customLength, c.customLength == NBEdge::UNSPECIFIED_LOADED_LENGTH);
+        writeShape(into, GeoConvHelper::getFinal(), c.customShape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy, c.customShape.size() != 0);
+        into.writeOptionalAttr(SUMO_ATTR_UNCONTROLLED, c.uncontrolled, !c.uncontrolled);
+        into.writeOptionalAttr(SUMO_ATTR_INDIRECT, c.indirectLeft, !c.indirectLeft);
+        into.writeOptionalAttr(SUMO_ATTR_TYPE, c.edgeType, c.edgeType == "");
     }
-    if (style != PLAIN) {
+    if (style != PLAIN && style != PLAIN_NAVTEQ) {
         if (includeInternal) {
             into.writeAttr(SUMO_ATTR_VIA, c.getInternalLaneID());
         }
@@ -845,7 +814,10 @@ NWWriter_SUMO::writeConnection(OutputDevice& into, const NBEdge& from, const NBE
             into.writeAttr(SUMO_ATTR_VISIBILITY_DISTANCE, c.visibility);
         }
     }
-    c.writeParams(into);
+    if (style == PLAIN_NAVTEQ) {
+        NWWriter_DlrNavteq::writeConnectionAttrs(into, c);
+    }
+    XMLHelpers::writeParams(into, c);
     into.closeTag();
 }
 
@@ -1037,12 +1009,12 @@ NWWriter_SUMO::prohibitionConnection(const NBConnection& c) {
 
 
 void
-NWWriter_SUMO::writeTrafficLights(OutputDevice& into, const NBTrafficLightLogicCont& tllCont) {
+NWWriter_SUMO::writeTrafficLights(OutputDevice& into, const NBTrafficLightLogicCont& tllCont, ConnectionStyle style) {
     std::vector<NBTrafficLightLogic*> logics = tllCont.getComputed();
     for (NBTrafficLightLogic* logic : logics) {
-        writeTrafficLight(into, logic);
-        // only raise warnings on write instead of on compute (to avoid cluttering netedit)
         NBTrafficLightDefinition* def = tllCont.getDefinition(logic->getID(), logic->getProgramID());
+        writeTrafficLight(into, logic, def, style);
+        // only raise warnings on write instead of on compute (to avoid cluttering netedit)
         assert(def != nullptr);
         def->finalChecks();
     }
@@ -1053,12 +1025,24 @@ NWWriter_SUMO::writeTrafficLights(OutputDevice& into, const NBTrafficLightLogicC
 
 
 void
-NWWriter_SUMO::writeTrafficLight(OutputDevice& into, const NBTrafficLightLogic* logic) {
+NWWriter_SUMO::writeTrafficLight(OutputDevice& into, const NBTrafficLightLogic* logic, const NBTrafficLightDefinition* def, ConnectionStyle style) {
     into.openTag(SUMO_TAG_TLLOGIC);
     into.writeAttr(SUMO_ATTR_ID, logic->getID());
     into.writeAttr(SUMO_ATTR_TYPE, logic->getType());
     into.writeAttr(SUMO_ATTR_PROGRAMID, logic->getProgramID());
     into.writeAttr(SUMO_ATTR_OFFSET, logic->getOffset() == SUMOTime_MAX ? "begin" : writeSUMOTime(logic->getOffset()));
+    if (style == PLAIN_NAVTEQ) {
+        into.writeAttr(SUMO_ATTR_NODES, toString(def->getNodes()));
+        PositionVector nodePos;
+        for (const NBNode* n : def->getNodes()) {
+            Position pos = n->getPosition();
+            GeoConvHelper::getFinal().cartesian2geo(pos);
+            nodePos.push_back(pos);
+        }
+        into.setPrecision(gPrecisionGeo);
+        into.writeAttr(SUMO_ATTR_POSITION, nodePos);
+        into.setPrecision();
+    }
     // write the phases
     const bool varPhaseLength = logic->getType() != TrafficLightType::STATIC;
     for (const NBTrafficLightLogic::PhaseDefinition& phase : logic->getPhases()) {
@@ -1068,40 +1052,21 @@ NWWriter_SUMO::writeTrafficLight(OutputDevice& into, const NBTrafficLightLogic* 
             into.writePadding(" ");
         }
         into.writeAttr(SUMO_ATTR_STATE, phase.state);
-        if (varPhaseLength) {
-            if (phase.minDur != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_MINDURATION, writeSUMOTime(phase.minDur));
-            }
-            if (phase.maxDur != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_MAXDURATION, writeSUMOTime(phase.maxDur));
-            }
-            if (phase.earliestEnd != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_EARLIEST_END, writeSUMOTime(phase.earliestEnd));
-            }
-            if (phase.latestEnd != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_LATEST_END, writeSUMOTime(phase.latestEnd));
-            }
-            // NEMA attributes
-            if (phase.vehExt != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_VEHICLEEXTENSION, writeSUMOTime(phase.vehExt));
-            }
-            if (phase.yellow != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_YELLOW, writeSUMOTime(phase.yellow));
-            }
-            if (phase.red != NBTrafficLightDefinition::UNSPECIFIED_DURATION) {
-                into.writeAttr(SUMO_ATTR_RED, writeSUMOTime(phase.red));
-            }
-        }
-        if (phase.name != "") {
-            into.writeAttr(SUMO_ATTR_NAME, StringUtils::escapeXML(phase.name));
-        }
-        if (phase.next.size() > 0) {
-            into.writeAttr(SUMO_ATTR_NEXT, phase.next);
-        }
+        into.writeOptionalAttr(SUMO_ATTR_MINDURATION, writeSUMOTime(phase.minDur), !varPhaseLength || phase.minDur == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+        into.writeOptionalAttr(SUMO_ATTR_MAXDURATION, writeSUMOTime(phase.maxDur), !varPhaseLength || phase.maxDur == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+        into.writeOptionalAttr(SUMO_ATTR_EARLIEST_END, writeSUMOTime(phase.earliestEnd), !varPhaseLength || phase.earliestEnd == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+        into.writeOptionalAttr(SUMO_ATTR_LATEST_END, writeSUMOTime(phase.latestEnd), !varPhaseLength || phase.latestEnd == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+        // NEMA attributes
+        into.writeOptionalAttr(SUMO_ATTR_VEHICLEEXTENSION, writeSUMOTime(phase.vehExt), !varPhaseLength || phase.vehExt == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+        into.writeOptionalAttr(SUMO_ATTR_YELLOW, writeSUMOTime(phase.yellow), !varPhaseLength || phase.yellow == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+        into.writeOptionalAttr(SUMO_ATTR_RED, writeSUMOTime(phase.red), !varPhaseLength || phase.red == NBTrafficLightDefinition::UNSPECIFIED_DURATION);
+
+        into.writeOptionalAttr(SUMO_ATTR_NAME, phase.name, phase.name == "", true);
+        into.writeOptionalAttr(SUMO_ATTR_NEXT, phase.next, phase.next.empty());
         into.closeTag();
     }
     // write params
-    logic->writeParams(into);
+    XMLHelpers::writeParams(into, *logic);
     into.closeTag();
 }
 
@@ -1127,6 +1092,27 @@ NWWriter_SUMO::writeStopOffsets(OutputDevice& into, const StopOffset& stopOffset
         }
         into.writeAttr(SUMO_ATTR_VALUE, stopOffset.getOffset());
         into.closeTag();
+    }
+}
+
+
+void
+NWWriter_SUMO::writeShape(OutputDevice& out, const GeoConvHelper& gch, PositionVector shape, SumoXMLAttr attr, bool useGeo, bool geoAccuracy, bool needsWrite) {
+    if (!needsWrite) {
+        out.writeOptionalAttr(attr, shape, true);
+        return;
+    }
+    if (useGeo) {
+        for (int i = 0; i < (int) shape.size(); i++) {
+            gch.cartesian2geo(shape[i]);
+        }
+    }
+    if (geoAccuracy) {
+        out.setPrecision(gPrecisionGeo);
+    }
+    out.writeAttr(attr, shape);
+    if (geoAccuracy) {
+        out.setPrecision();
     }
 }
 

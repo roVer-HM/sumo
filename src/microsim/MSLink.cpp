@@ -25,9 +25,12 @@
 #include <iostream>
 #include <algorithm>
 #include <limits>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/common/RandHelper.h>
 #include <utils/common/StringTokenizer.h>
+#ifdef HAVE_FOX
+#include <utils/common/ScopedLocker.h>
+#endif
 #include "MSNet.h"
 #include "MSJunction.h"
 #include "MSJunctionLogic.h"
@@ -146,9 +149,10 @@ MSLink::MSLink(MSLane* predLane, MSLane* succLane, MSLane* via, LinkDirection di
     myParallelLeft(nullptr),
     myAmIndirect(indirect),
     myRadius(std::numeric_limits<double>::max()),
-    myPermissions(myLaneBefore->getPermissions() & myLane->getPermissions() & (via == nullptr ? SVCAll : via->getPermissions())),
-    myJunction(nullptr) {
-
+    myPermissions(0),
+    myJunction(nullptr) 
+{
+    updatePermissions();
     if (MSGlobals::gLateralResolution > 0) {
         // detect lateral shift from lane geometries
         //std::cout << "DEBUG link=" << myLaneBefore->getID() << "->" << getViaLaneOrLane()->getID() << " hasInternal=" << MSNet::getInstance()->hasInternalLinks() << " shapeBefore=" << myLaneBefore->getShape().back() << " shapeFront=" << getViaLaneOrLane()->getShape().front() << "\n";
@@ -175,6 +179,13 @@ MSLink::MSLink(MSLane* predLane, MSLane* succLane, MSLane* via, LinkDirection di
 MSLink::~MSLink() {
     delete myOffFoeLinks;
     delete myApproachingPersons;
+}
+
+
+void
+MSLink::updatePermissions() {
+    // we only ever increase permission because transient permission reductions lead to invalid bestLanes assignment otherwise
+    myPermissions |= myLaneBefore->getPermissions() & myLane->getPermissions() & (myInternalLane == nullptr ? SVCAll : myInternalLane->getPermissions());
 }
 
 
@@ -730,9 +741,39 @@ MSLink::setApproaching(const SUMOVehicle* approaching, const SUMOTime arrivalTim
         std::cout << "\n";
     }
 #endif
+#ifdef HAVE_FOX
+    ScopedLocker<> lock(myApproachingVehiclesMutex, MSGlobals::gNumSimThreads > 1);
+#endif
+    if (MSGlobals::gUseMesoSim) {
+        // - in meso, setApproaching may be called multiple times without intermediate removeApproaching (whenever a vehicle is blocked in MELoop::checkCar)
+        // explicit erasure is necessary because emplace does nothing if the key already exists
+        // - in micro, double registration only happens on looped routes. Here, we only wish to keep the first arrival and thus emplace has the correct behavior
+        //   (on meso, only the next upcoming link is registered so nothing gets overwritten on looped routes)
+        myApproachingVehicles.erase(approaching);
+    }
     myApproachingVehicles.emplace(approaching,
                                   ApproachingVehicleInformation(arrivalTime, leaveTime, arrivalSpeed, leaveSpeed, setRequest,
                                           arrivalSpeedBraking, waitingTime, dist, approaching->getSpeed(), latOffset));
+}
+
+
+void
+MSLink::updateApproaching(const SUMOVehicle* approaching, const SUMOTime arrivalTime, const double arrivalSpeed, const double leaveSpeed,
+                          const bool setRequest, const double arrivalSpeedBraking, const SUMOTime waitingTime, double dist, double latOffset) {
+    {
+#ifdef HAVE_FOX
+        ScopedLocker<> lock(myApproachingVehiclesMutex, MSGlobals::gNumSimThreads > 1);
+#endif
+        auto it = myApproachingVehicles.find(approaching);
+        if (it != myApproachingVehicles.end()) {
+            const SUMOTime leaveTime = getLeaveTime(arrivalTime, arrivalSpeed, leaveSpeed, approaching->getVehicleType().getLength());
+            it->second = ApproachingVehicleInformation(arrivalTime, leaveTime, arrivalSpeed, leaveSpeed, setRequest,
+                         arrivalSpeedBraking, waitingTime, dist, approaching->getSpeed(), latOffset);
+            return;
+        }
+    }
+    // setApproaching locks itself
+    setApproaching(approaching, arrivalTime, arrivalSpeed, leaveSpeed, setRequest, arrivalSpeedBraking, waitingTime, dist, latOffset);
 }
 
 
@@ -749,6 +790,9 @@ MSLink::setApproaching(const SUMOVehicle* approaching, ApproachingVehicleInforma
         }
         std::cout << "\n";
     }
+#endif
+#ifdef HAVE_FOX
+    ScopedLocker<> lock(myApproachingVehiclesMutex, MSGlobals::gNumSimThreads > 1);
 #endif
     myApproachingVehicles.emplace(approaching, ai);
 }
@@ -774,6 +818,9 @@ MSLink::removeApproaching(const SUMOVehicle* veh) {
         }
         std::cout << "\n";
     }
+#endif
+#ifdef HAVE_FOX
+    ScopedLocker<> lock(myApproachingVehiclesMutex, MSGlobals::gNumSimThreads > 1);
 #endif
     myApproachingVehicles.erase(veh);
 }
@@ -1409,7 +1456,9 @@ MSLink::writeApproaching(OutputDevice& od, const std::string fromLaneID) const {
         for (auto it : myApproachingVehicles) {
             toSort.push_back(std::make_pair(it.second.arrivalTime, it.first));
         }
-        std::sort(toSort.begin(), toSort.end());
+        std::sort(toSort.begin(), toSort.end(), [](const std::pair<SUMOTime, const SUMOVehicle*>& a, const std::pair<SUMOTime, const SUMOVehicle*>& b) {
+            return a.first < b.first || (a.first == b.first && a.second->getNumericalID() < b.second->getNumericalID());
+        });
         for (std::vector<std::pair<SUMOTime, const SUMOVehicle*> >::const_iterator it = toSort.begin(); it != toSort.end(); ++it) {
             od.openTag("approaching");
             const ApproachingVehicleInformation& avi = myApproachingVehicles.find(it->second)->second;
@@ -1605,8 +1654,13 @@ MSLink::getLeaderInfo(const MSVehicle* ego, double dist, std::vector<const MSPer
     }
     // this is an exit link
     const double extraGap = ego != nullptr ? ego->getVehicleType().getParameter().getJMParam(SUMO_ATTR_JM_EXTRA_GAP, 0) : 0;
+    const bool checkPersons = ego != nullptr && MSNet::getInstance()->hasPersons();
     for (int i = 0; i < (int)myFoeLanes.size(); ++i) {
         const MSLane* foeLane = myFoeLanes[i];
+        if (!checkPersons && foeLane->anyVehiclesBegin() == foeLane->anyVehiclesEnd()) {
+            // no vehicle and no person can be a leader here
+            continue;
+        }
         const MSLink* foeExitLink = foeLane->getLinkCont()[0];
         // distance from the querying vehicle to the crossing point with foeLane
         double distToCrossing = dist - myConflicts[i].getLengthBehindCrossing(this);
@@ -1714,7 +1768,7 @@ MSLink::getLeaderInfo(const MSVehicle* ego, double dist, std::vector<const MSPer
                 continue;
             }
             // after entering the conflict area, ignore foe vehicles that are not in the way
-            if ((!MSGlobals::gComputeLC || (ego != nullptr && ego->getLane() == foeLane) || MSGlobals::gSublane)
+            if ((!MSGlobals::gComputeLC || (ego != nullptr && ego->getLane() == foeLane) || (MSGlobals::gSublane && !MSGlobals::gComputeLC))
                     && distToCrossing < -POSITION_EPS && !inTheWay
                     && (ego == nullptr || !MSGlobals::gComputeLC || distToCrossing < -ego->getVehicleType().getLength())) {
                 if (gDebugFlag1) {
@@ -1816,11 +1870,14 @@ MSLink::getLeaderInfo(const MSVehicle* ego, double dist, std::vector<const MSPer
                             if (MSGlobals::gLefthand) {
                                 leaderFromRight = !leaderFromRight;
                             }
+                            if (gDebugFlag1) {
+                                std::cout << "   leaderFromRight=" << leaderFromRight << "\n";
+                            }
                             if ((posLat > posLatLeader) == leaderFromRight
                                     // leader should keep lateral position or move away from ego
-                                    && (leader->getLaneChangeModel().getSpeedLat() == 0
+                                    && (leader->getLaneChangeModel().getSpeedLat() == 0 || leader->getLaneChangeModel().getManeuverDist() == 0
                                         || leaderFromRight == (leader->getLaneChangeModel().getSpeedLat() < latGap))
-                                    && (ego->getLaneChangeModel().getSpeedLat() == 0
+                                    && (ego->getLaneChangeModel().getSpeedLat() == 0 || ego->getLaneChangeModel().getManeuverDist() == 0
                                         || leaderFromRight == (ego->getLaneChangeModel().getSpeedLat() > -latGap))) {
                                 if (gDebugFlag1) {
                                     std::cout << "   ignored (different source) leaderFromRight=" << leaderFromRight << "\n";
@@ -2000,7 +2057,7 @@ MSLink::getLeaderInfo(const MSVehicle* ego, double dist, std::vector<const MSPer
                     if (ignoreFoe(ego, leader)) {
                         continue;
                     }
-                    result.emplace_back(leader, gap, -1);
+                    result.emplace_back(leader, gap, -1, LL_SAME_SOURCE);
                 }
             }
         }

@@ -130,6 +130,10 @@ sumo-gui](../sumo-gui.md#keyboard_shortcuts) are supported.
   - in 'TAZ'-mode: save changes to current traffic light
   - when editing a junction shape: save the current junction shape
 
+## Release news
+
+Open **Help > News** to see release announcements and change the automatic check setting. See the [release news guide](../sumo-gui.md#release_news).
+
 ## Processing Menu Options
 
 - **Compute Junctions** (<kbd>F5</kbd>): recomputes the geometry and logic of all junctions. This is triggered automatically when entering modes which require this information (Connect, Traffic Lights).
@@ -140,7 +144,7 @@ sumo-gui](../sumo-gui.md#keyboard_shortcuts) are supported.
 
 ## Customizing Visualization
 
-Most of the visualization options that are available in [sumo-gui](../sumo-gui.md#changing_the_appearancevisualisation_of_the_simulation) can also be set in netedit. This includes the facilities for [loading
+Most of the visualization options that are available in [sumo-gui](../sumo-gui.md#changing_the_appearancevisualization_of_the_simulation) can also be set in netedit. This includes the facilities for [loading
 background images](../sumo-gui.md#showing_background_images). It is also possible to load [POIs and Polygons](elementsShape.md) using the menu *File-> Additionals and Shapes-> Load Additionals*.
 
 ### Background Grid

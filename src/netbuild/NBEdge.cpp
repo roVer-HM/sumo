@@ -338,6 +338,7 @@ NBEdge::NBEdge(const std::string& id, NBNode* from, NBNode* to, const NBEdge* tp
     mySignalNode(to == tpl->myTo ? tpl->mySignalNode : nullptr),
     myIsOffRamp(false),
     myIsBidi(tpl->myIsBidi),
+    myRoundaboutGuessExcluded(tpl->myRoundaboutGuessExcluded),
     myIndex(-1) {
     init(numLanes > 0 ? numLanes : tpl->getNumLanes(), myGeom.size() > 0, "");
     for (int i = 0; i < getNumLanes(); i++) {
@@ -467,7 +468,7 @@ NBEdge::init(int noLanes, bool tryIgnoreNodePositions, const std::string& origID
     if (myFrom == nullptr || myTo == nullptr) {
         throw ProcessError(TLF("At least one of edge's '%' nodes is not known.", myID));
     }
-    if (!SUMOXMLDefinitions::isValidNetID(myID)) {
+    if (!StringUtils::isValidNetID(myID)) {
         throw ProcessError(TLF("Invalid edge id '%'.", myID));
     }
     // revisit geometry
@@ -804,9 +805,9 @@ NBEdge::isRailDeadEnd() const {
         return false;
     }
     for (NBEdge* out : myTo->getOutgoingEdges()) {
-        if (isRailway(out->getPermissions()) &&
+        if (isRailway(out->getPermissions() & getPermissions()) &&
                 out != getTurnDestination(true)) {
-            return true;
+            return false;
         }
     }
     return true;
@@ -1227,7 +1228,7 @@ NBEdge::setConnection(int lane, NBEdge* destEdge,
     if (myStep == EdgeBuildingStep::INIT_REJECT_CONNECTIONS) {
         return false;
     }
-    // some kind of a misbehaviour which may occure when the junction's outgoing
+    // some kind of a misbehavior which may occur when the junction's outgoing
     //  edge priorities were not properly computed, what may happen due to
     //  an incomplete or not proper input
     // what happens is that under some circumstances a single lane may set to
@@ -1426,11 +1427,13 @@ NBEdge::getIncomingEdges() const {
 
 
 std::vector<int>
-NBEdge::getConnectionLanes(NBEdge* currentOutgoing, bool withBikes) const {
+NBEdge::getConnectionLanes(NBEdge* currentOutgoing, bool withBikes, bool withBusLanes) const {
     std::vector<int> ret;
     if (currentOutgoing != myTurnDestination) {
         for (const Connection& c : myConnections) {
-            if (c.toEdge == currentOutgoing && (withBikes || getPermissions(c.fromLane) != SVC_BICYCLE)) {
+            if (c.toEdge == currentOutgoing
+                    && (withBikes || getPermissions(c.fromLane) != SVC_BICYCLE)
+                    && (withBusLanes || getPermissions(c.fromLane) != SVC_BUS)) {
                 ret.push_back(c.fromLane);
             }
         }
@@ -4092,6 +4095,7 @@ NBEdge::expandableBy(NBEdge* possContinuation, std::string& reason) const {
 
 void
 NBEdge::append(NBEdge* e) {
+    myRoundaboutGuessExcluded |= e->myRoundaboutGuessExcluded;
     // append geometry
     myGeom.append(e->myGeom);
     for (int i = 0; i < (int)myLanes.size(); i++) {
@@ -4851,7 +4855,7 @@ NBEdge::shiftPositionAtNode(NBNode* node, NBEdge* other) {
         const double dist2 = MIN2(myGeom.distance2D(other->getGeometry()[i2]),
                                   other->getGeometry().distance2D(myGeom[i]));
         const double neededOffset2 = neededOffset + (other->getLaneSpreadFunction() == LaneSpreadFunction::CENTER
-                ? (other->getTotalWidth()) / 2 : 0);
+                                     ? (other->getTotalWidth()) / 2 : 0);
         const double missing = neededOffset - dist;
         const double missing2 = neededOffset2 - dist2;
         double shift = 0;
@@ -4961,7 +4965,7 @@ NBEdge::getViaSuccessors(SUMOVehicleClass vClass, bool /*ignoreTransientPermissi
         std::pair<const NBEdge*, const Connection*> pair(con.toEdge, nullptr);
         // special case for Persons in Netedit
         if (vClass == SVC_PEDESTRIAN) {
-            myViaSuccessors.push_back(pair);    // Pedestrians have complete freedom of movement in all sucessors
+            myViaSuccessors.push_back(pair);    // Pedestrians have complete freedom of movement in all successors
         } else if ((con.fromLane >= 0) && (con.toLane >= 0) &&
                    (con.toEdge != nullptr) &&
                    ((getPermissions(con.fromLane) & con.toEdge->getPermissions(con.toLane) & vClass) == vClass)) {

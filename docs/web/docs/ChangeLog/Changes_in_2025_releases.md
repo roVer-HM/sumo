@@ -4,6 +4,8 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
 
 ## Version 1.25.0 (13.11.2025)
 
+[Downloads](https://sumo.dlr.de/releases/1.25.0/)
+
 ### Bugfixes
 
 - sumo
@@ -31,7 +33,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - Fixed error when setting departSpeed="avg" #17208
   - Setting invalid attributes for edgeData `writeAttributes` now always gives a meaningful error message #17230
   - A vehicle that has persons starting inside of it, no longer causes an error when skipped with option **--begin** #9026
-  - Option **--load-state.remove-vehicles** now permits to re-use the removed vehicle-id with a new route #17270
+  - Option **--load-state.remove-vehicles** now permits to reuse the removed vehicle-id with a new route #17270
   - Fixed crash when vehicle is inserted on an internal lane with invalid route and option **--ignore-route-errors** #17248
   - Fixed inflated density in lane/edgeData output #16241
   - Fixed emergency braking after teleport when using the EIDM carFollowModel #17317
@@ -103,7 +105,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - Vehicles on edges that are shorter than their geometrical length are no longer exaggerated lengthwise #17074
   - Fixed crash when deleting last item of coloring/scaling scheme levels #17138 (also applies to netedit)
   - Rerouter ids are now shown #16715
-  - JuPedSim obstacles are now shown at their configured z-coordinae in 3D-view #17246
+  - JuPedSim obstacles are now shown at their configured z-coordinate in 3D-view #17246
   - Fixed crash after saving gui settings to registry under a new name #17265
 
 - meso
@@ -119,7 +121,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - Fixed invalid error when using option **--bulk-routing** #17267
   - Option **--bulk-routing** now works for railways #17266
   - Option **--ignore-errors** can now filter out loaded routes that violate edge permissions #17294
-  - option **--keep-vtype-distributions** ist now working for flows #17305
+  - option **--keep-vtype-distributions** is now working for flows #17305
 
 - TraCI
   - Fixed exaggerated slowDown after the end of the desired slowDown duration #17172 (regression in 1.23.0)
@@ -142,8 +144,8 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - The junction model parameter `jmDriveRedSpeed` now takes effect when emergency vehicles with the bluelight device pass an intersection on red #17120
   - Vehicles with the bluelight device can now pass a junction from the wrong turn lane without first reducing their speed to 0 #17123
   - Vehicles that are driving outside their edge now permit increased lateral acceleration and lateral speed to return to the road #17131
-  - Added option **--person-fcd-output** to separate the outputs of vehicles and persons. This also leads to cleanar tabular outputs (csv, parqet) #16814
-  - Actuated tls with custom conditions now supports expression `p:TLINDEX` to retrieve the number of pedestrions on approach to a crossing #17229
+  - Added option **--person-fcd-output** to separate the outputs of vehicles and persons. This also leads to cleaner tabular outputs (csv, parquet) #16814
+  - Actuated tls with custom conditions now supports expression `p:TLINDEX` to retrieve the number of pedestrians on approach to a crossing #17229
   - All insertion warnings/errors now report the failure time #17259
   - summary-output now includes the number of discarded vehicles #17282
   - When option **--summary-output.period** is set, summary-output will always include the final simulation step #17283
@@ -179,7 +181,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - Option **--weights.reversal-penalty** can now be used to configure a penalty for train reversal when routing. A negative value disables reversals #17269
 
 - netconvert
-  - Added option **--output.removed-nodes** which preserves ids of nodes that were removing during simplification withh **--geometry.remove** #16937
+  - Added option **--output.removed-nodes** which preserves ids of nodes that were removing during simplification with **--geometry.remove** #16937
   - Added option **--junctions.attach-removed** which can be used to merge networks that were processed with option **--output.removed-nodes** and correctly re-attach at removed junctions #16968
   - Option **--junctions.join-same** now supports setting the matching distance for joining #16969
   - Added new edge attribute `routingType` which can be used to influence routing together with the new `<preference>` element #17094
@@ -203,12 +205,12 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
 
 ### Miscellaneous
 
-- Option **--junctions.join-same** whas changed from type *BOOL* to type *FLOAT* and now requires a distance argument. The previous behavior can be approximated by setting a value of *0.01* #16969
+- Option **--junctions.join-same** was changed from type *BOOL* to type *FLOAT* and now requires a distance argument. The previous behavior can be approximated by setting a value of *0.01* #16969
 - sumo now warns when setting option **--threads** with an argument greater than 1 #17057
 - Added warnings and errors for different problems with a configuration file #17069
 - Command line output under Windows now uses UTF charset #17093
 - [Automatic rerouting](../Demand/Automatic_Routing.md) will no longer take place if the new route has the same travel time as the old route. #4635
-- Vehicles with the bluelight device no longer set prefered lateral alignment to `arbitrary` #17124
+- Vehicles with the bluelight device no longer set preferred lateral alignment to `arbitrary` #17124
 - duaIterate.py: option **--binary** was removed #16777
 - The attribute order in the FCD output of persons was changed and is now similar to the vehicles (affects only the type attribute).
 - The nightly sumogame now loads all 3D objects #3032
@@ -217,6 +219,8 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
 
 
 ## Version 1.24.0 (22.07.2025)
+
+[Downloads](https://sumo.dlr.de/releases/1.24.0/)
 
 ### Bugfixes
 
@@ -293,7 +297,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - Fixed invalid right of way at left_before_right junction at specific angles #16793 (regression in 1.23.0)
   - Fixed bug where option **--tls.rebuild** creates invalid signal plan when using custom crossing traffic light indices. #16653
   - Fixed unsafe signal plan when crossings use linkIndex2 #16657
-  - Fixed missing yellow phase when crossing re-uses vehicular link index #16658
+  - Fixed missing yellow phase when crossing reuses vehicular link index #16658
   - OSM import: fixed low default speed for edge type *highway.service* when used by public transport #16763
   - Fixed bug where small roundabouts were sometimes not detected #16787
   - Fixed inconsistent opposite-driving information in network #16905
@@ -333,7 +337,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - Vehicles may now exceed their vType-`maxSpeed` when using `carFollowModel="KraussPS"` and going downhill (up to their `desiredMaxSpeed`) #16805
   - containerStop now supports element `<access>` #16811
   - Vehroute output for persons and containers can now selectively be disabled via param key `"has.vehroute.person-device"`  #16820
-  - It is now possible to model [trailers / marshalling](../Specification/Logistics.md#trailers_and_rail_cars) by changing vehicle properties upon loading/unloading of containers #8800
+  - It is now possible to model [trailers / marshaling](../Specification/Logistics.md#trailers_and_rail_cars) by changing vehicle properties upon loading/unloading of containers #8800
   - Custom traffic light switching rules now support function `w:DETID` to retrieve the longest individual waiting time in seconds for vehicles on detector #16841
   - Rerouting trains now always use the current edge as reroute-origin #16852
   - Added options **--default.departspeed** and **--default.departlane** to override the default value when vehicles do not define the respective attributes #16925
@@ -370,7 +374,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - net2sel.py: Added new tool to obtain selection file with junctions and edges from .net.xml #16907
   - routeSampler.py: Named route output now always writes the usage count as route "probability" attribute #16919
   - route2poly.py: when using **--standalone** with **--scale-width**, named routes are scaled by attribute probability  #16920
-  - route2poly.py: when using option **--scale-width**, routes are sorted by count/probability in descending order. Option **--filter-count** can be used to exlude routes with low count #16921
+  - route2poly.py: when using option **--scale-width**, routes are sorted by count/probability in descending order. Option **--filter-count** can be used to exclude routes with low count #16921
 
 
 ### Miscellaneous
@@ -385,6 +389,8 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
 - The values of **--default.departspeed** (currently "0") and **--default.departlane** (currently "first") will be changed in a future version so that vehicles depart with higher speed and on all lanes. Make sure to set explicit values if your simulation relies on the old behavior.
 
 ## Version 1.23.1 (08.05.2025)
+
+[Downloads](https://sumo.dlr.de/releases/1.23.1/)
 
 ### Bugfixes
 
@@ -405,6 +411,8 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
 
 
 ## Version 1.23.0 (06.05.2025)
+
+[Downloads](https://sumo.dlr.de/releases/1.23.0/)
 
 ### Bugfixes
 
@@ -599,7 +607,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - `traci.start` now supports argument `traceGetters="print"`. When this is set, the generated traceFile will print the outputs of all *get* commands when replayed. #16156
   - Added function `traci.route.delete` #15452
   - `simulation.getMinExpectedNumber` now takes into account pending taxi reservations #16187
-  - Addedd function `person.getWalkingDistance` #16197
+  - Added function `person.getWalkingDistance` #16197
   - Added `lanearea` functions `getIntervalMeanTimeLoss` and `getLastIntervalMeanTimeLoss` #16311
   - Added function `domainID` to all domains. This can be used as the target domain in `subscribeContext` #16418
   - subscriptions to all complex types should now work #15963 #15962 #15785 #7648
@@ -651,6 +659,8 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - the functions `simulation.getBusStop*` are deprecated in favor of the corresponding functions in the busstop domain #16433
 
 ## Version 1.22.0 (04.02.2025)
+
+[Downloads](https://sumo.dlr.de/releases/1.22.0/)
 
 ### Bugfixes
 
@@ -860,7 +870,7 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - GLOSA Device now looks several phases into the future and can also take queues into account #15614
   - Added new vType attributes `jmAdvance` and `jmExtraGap` to configure the behavior on junctions for crossing and merging streams of traffic #15654
   - Added new attribute `jmStopLineGapMinor` to set the distance from the stop line at non-prioritized links #15442
-  - vType attriubte `jmStopLineGap` now applies to allway_stop #15448
+  - vType attribute `jmStopLineGap` now applies to allway_stop #15448
   - Added new vType attribute `lcStrategicLookahead`  for configuring the lookahead distance when computing strategic best lanes #14718
   - Added new vType attribute `lcSpeedGainRemainTime` which controls the minimum time a vehicle can drive on the new lane after a tactical lane change (formerly hard-coded to 20s) #12109
   - Added new insertion behavior `departLane="best_prob"` to increase throughput on multi-lane roads #15661
@@ -950,14 +960,14 @@ title: Changes in the 2025 releases (versions 1.22.0, 1.23.0, 1.23.1, 1.24.0 and
   - randomTrips.py: Added option **--marouter** to write routes which take into account traffic load on the network #15881
   - randomTrips.py: option **--flows** can now be used together with **--pedestrians** or **--persontrips** to create personFlows #12791
   - randomTrips.py: Added option **--poisson** to generate poisson-distributed flows (with option **--flows**) #13178
-  - routeStats.py: Added option **--edges-file** for counting the number of times per route that a specific edge (i.e. a counting) location was passed) #15900
+  - routeStats.py: Added option **--edges-file** for counting the number of times per route that a specific edge (i.e. a counting) location was passed #15900
   - routeSampler.py: Added option **--verbose.timing** to print wall-clock-time performance statistics #15910
   - routeSampler.py: Major increase in processing speed for long routes #15911
   - routeSampler.py: Added option **--depart-distribution** to distribute departures within the counting data intervals #15909
   - routeSampler.py: now warn about duplicate counting data #15997
   - routeSampler.py: now includes GEH in mismatch-output #16000
   - routeSampler.py: Added option **--geh-scale** to permit custom scaling for GEH value (i.e. to avoid averaging daily counts over 24 hours) #16001
-  - routeSampler.py: Options that set attributse to parse (i.e. **--edgedata-attribute**) now support a list of comma separated attributes (values are added) #16020
+  - routeSampler.py: Options that set attributes to parse (i.e. **--edgedata-attribute**) now support a list of comma separated attributes (values are added) #16020
   - routeSampler.py: Added option **--init-input.remove-overflow** to downsample demand from a given route file where traffic exceeds counts (and keeping as many of the routes as possible) #15971
   - edgeDataDiff.py: Added option **--geh-scale** to permit custom scaling for GEH value and otherwise scaling data to hourly values automatically #16002
   - edgeDataDiff.py: Added option **--attributes** to allow comparing files with differing attribute names #15898

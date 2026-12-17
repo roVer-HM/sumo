@@ -23,6 +23,8 @@
                 <xsd:element name="railSignalConstraintTracker" type="railSignalConstraintTrackerType" minOccurs="0"/>
                 <xsd:element name="railSignalConstraints" type="railSignalConstraintsType" minOccurs="0"/>
                 <xsd:element name="tlLogic" type="tlStateType" minOccurs="0"/>
+                <xsd:element name="wautSwitch" type="wautSwitchStateType" minOccurs="0"/>
+                <xsd:element name="inductionLoop" type="inductionLoopStateType" minOccurs="0"/>
                 <xsd:element name="driveWay" type="driveWayStateType" minOccurs="0"/>
                 <xsd:element name="subDriveWay" type="driveWayStateType" minOccurs="0"/>
                 <xsd:element name="routingEngine" type="routingEngineType" minOccurs="0"/>
@@ -33,6 +35,7 @@
             <xsd:attribute name="type" type="xsd:string"/>
             <xsd:attribute name="constraints" type="boolType"/>
             <xsd:attribute name="rail" type="boolType"/>
+            <xsd:attribute name="count" type="xsd:long"/>
         </xsd:complexType>
     </xsd:element>
 
@@ -243,6 +246,7 @@
         <xsd:attribute name="time" type="xsd:long" use="required"/>
         <xsd:attribute name="blockTime" type="xsd:long" use="required"/>
         <xsd:attribute name="value" type="xsd:string" use="required"/>
+        <xsd:attribute name="state" type="xsd:string" use="optional"/>
     </xsd:complexType>
 
     <xsd:complexType name="vehicleTransferType">
@@ -266,7 +270,20 @@
         <xsd:attribute name="until" type="xsd:integer" use="required"/>
         <xsd:attribute name="cycleTime" type="xsd:integer" use="required"/>
         <xsd:attribute name="active" type="boolType"/>
-        <xsd:attribute name="state" type="xsd:string" use="optional"/>
+    </xsd:complexType>
+
+    <xsd:complexType name="wautSwitchStateType">
+        <xsd:attribute name="wautID" type="idType" use="required"/>
+        <xsd:attribute name="junctionID" type="idType" use="required"/>
+        <xsd:attribute name="to" type="xsd:string" use="required"/>
+    </xsd:complexType>
+
+    <xsd:complexType name="inductionLoopStateType">
+        <xsd:attribute name="id" type="idType" use="required"/>
+        <xsd:attribute name="time" type="xsd:double" use="required"/>
+        <xsd:attribute name="next" type="xsd:string" use="optional"/>
+        <xsd:attribute name="last" type="xsd:string" use="optional"/>
+        <xsd:attribute name="headway" type="xsd:integer" use="optional"/>
     </xsd:complexType>
 
     <xsd:complexType name="driveWayStateType">
@@ -278,6 +295,7 @@
     <xsd:complexType name="routingEngineType">
         <xsd:sequence>
             <xsd:element name="edge" type="routingEngineEdgeType" minOccurs="0" maxOccurs="unbounded"/>
+            <xsd:element name="cchMetric" type="cchMetricType" minOccurs="0" maxOccurs="unbounded"/>
         </xsd:sequence>
         <xsd:attribute name="last" type="xsd:int" use="required"/>
         <xsd:attribute name="index" type="xsd:int" use="required"/>
@@ -295,6 +313,15 @@
         <xsd:attribute name="pastSpeed" type="xsd:string" use="optional"/>
         <xsd:attribute name="bikeSpeed" type="floatType" use="optional"/>
         <xsd:attribute name="pastBikeSpeed" type="xsd:string" use="optional"/>
+        <xsd:attribute name="cchEffort" type="floatType" use="optional"/>
+        <xsd:attribute name="cchPending" type="boolType" use="optional"/>
+    </xsd:complexType>
+
+    <xsd:complexType name="cchMetricType">
+        <xsd:attribute name="type" type="xsd:string" use="required"/>
+        <xsd:attribute name="index" type="xsd:int" use="required"/>
+        <xsd:attribute name="arcs" type="xsd:string" use="optional"/>
+        <xsd:attribute name="weights" type="xsd:string" use="optional"/>
     </xsd:complexType>
 
 </xsd:schema>

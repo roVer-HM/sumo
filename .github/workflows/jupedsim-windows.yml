@@ -2,17 +2,16 @@ name: jupedsim-windows
 
 on:
   push:            # run on push events
-    paths-ignore:  # but ignore everything in the docs subfolder
+    paths-ignore:  # but ignore documentation and markdown files
       - 'docs/**'
+      - '**/*.md'
     branches:
       - '**'
     tags:
       - '*'
-  pull_request:    # run on pull requests
-    paths-ignore:  # but ignore everything in the docs subfolder
-      - 'docs/**'
   schedule:
     - cron:  '5 0 * * *'
+  # this does not run on PRs because it mainly checks whether there were changes on the jupedsim side affecting sumo
 
 jobs:
   build:
@@ -23,12 +22,13 @@ jobs:
       matrix:
         jps_version: [rls-1.4, master]
         build_config: [Release, Debug]
-    env:
-      TEXTTEST_TMP: D:/texttest
+        exclude:
+          - jps_version: master
+            build_config: Debug
 
     steps:
     - name: Cloning jupedsim
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         repository: PedestrianDynamics/jupedsim
         ref: ${{ matrix.jps_version }}
@@ -37,21 +37,19 @@ jobs:
 
     - name: Configuring Python
       # to avoid issues similar to https://github.com/saghul/pycares/issues/234
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
     - name: Cloning SUMO
       # this does not a full clone to speed up the build, version number will be incorrect
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         path: sumo
 
-    - name: Cloning SUMO Libraries
-      uses: actions/checkout@v6
-      with:
-        repository: DLR-TS/SUMOLibraries
-        path: SUMOLibraries
+    - name: Fetching SUMO Libraries
+      # this also sets $SUMO_LIBRARIES
+      uses: ./sumo/.github/actions/fetch-sumo-libraries
 
     - name: Setup fail-fast PowerShell
       run: |
@@ -61,18 +59,27 @@ jobs:
         Add-Content -Path $PROFILE.CurrentUserAllHosts -Value '$ErrorActionPreference = "Stop"'
 
     - name: ccache
-      # do a clean build once a day
-      if: github.event_name != 'schedule'
+      id: ccache
+      continue-on-error: true
       uses: hendrikmuhs/ccache-action@v1.2
       with:
+        restore: ${{ github.event_name != 'schedule' }}
         key: ${{ matrix.build_config }}-${{ matrix.jps_version }}
         variant: sccache
+        save: ${{ github.ref == 'refs/heads/main' }}
 
-    - name: Building jupedsim
+    - name: Building jupedsim C API
       run: |
+        python -m pip install -r jupedsim/requirements.txt
         cmake -B jupedsim-build-${{ matrix.build_config }} -DCMAKE_INSTALL_PREFIX=jupedsim-install-${{ matrix.build_config }} jupedsim
         cmake --build jupedsim-build-${{ matrix.build_config }} -j4 --config ${{ matrix.build_config }}
         cmake --install jupedsim-build-${{ matrix.build_config }} --config ${{ matrix.build_config }}
+
+    - name: Building jupedsim Python module
+      run: |
+        cd jupedsim
+        python -m pip install -r requirements.txt
+        python -m pip install .
 
     - name: Uploading artifacts
       uses: actions/upload-artifact@v7
@@ -80,27 +87,35 @@ jobs:
         name: jupedsim-${{ matrix.jps_version }}-${{ matrix.build_config }}
         path: jupedsim-install-${{ matrix.build_config }}
 
+    # compiler launchers (sccache) are ignored by the Visual Studio generators, so use Ninja like windows.yml
+    - name: "Set up MSVC Developer Command Prompt"
+      uses: compnerd/gha-setup-vsdevenv@v7
+
     - name: Configuring and building SUMO
       run: |
-        cmake -B sumo/build-${{ matrix.build_config }} -DJUPEDSIM_CUSTOMDIR=jupedsim-install-${{ matrix.build_config }} sumo
-        cmake --build sumo/build-${{ matrix.build_config }} -j4 --config ${{ matrix.build_config }} --target sumo
+        cmake -B sumo/build-${{ matrix.build_config }} -GNinja -DCMAKE_BUILD_TYPE=${{ matrix.build_config }} -DJUPEDSIM_CUSTOMDIR=jupedsim-install-${{ matrix.build_config }} -DCCACHE_SUPPORT=${{ steps.ccache.outcome == 'success' && 'ON' || 'OFF' }} sumo
+        cmake --build sumo/build-${{ matrix.build_config }} --target sumo
 
     - name: Running sumo.extra tests
-      # Tests in Debug hit a timeout and master does not have the C-API anymore
-      if: matrix.build_config == 'Release' && matrix.jps_version != 'master'
+      # Tests in Debug hit a timeout
+      if: matrix.build_config == 'Release'
       run: |
-        python -m pip install texttest
-        $env:TEXTTEST_CI_APPS = "-a sumo.extra.${{ matrix.jps_version }}"
+        python -m pip install -r sumo/tools/req_ci.txt texttest
+        cd jupedsim
+        python -m pip install -U --no-deps .
+        cd ..
+        $env:TEXTTEST_CI_APPS = "-a sumo.extra.${{ matrix.jps_version }},sumo.extra.legacy.${{ matrix.jps_version }},sumo.extra.sf.${{ matrix.jps_version }},sumo.extra.gcf.${{ matrix.jps_version }}"
         sumo\tests\runCiTests.bat
 
     - name: Compressing test results
       if: failure()
-      run: Compress-Archive -Path D:/texttest -DestinationPath D:/texttest/tt.zip
+      shell: bash
+      run: 7z a -bso0 -bsp0 texttesttmp-${{ matrix.build_config }}-${{ matrix.jps_version }}.zip ~/.texttest/tmp
 
     - name: Uploading test results
       if: failure()
       uses: actions/upload-artifact@v7
       with:
-        name: texttesttmp-${{ matrix.jps_version }}-${{ matrix.build_config }}
-        path: D:/texttest/tt.zip
+        path: texttesttmp-${{ matrix.build_config }}-${{ matrix.jps_version }}.zip
+        archive: false
         if-no-files-found: warn

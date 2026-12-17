@@ -20,6 +20,7 @@
 /****************************************************************************/
 #include <config.h>
 
+#include <utils/sysframe/XMLHelpers.h>
 #include <mesosim/MESegment.h>
 #include <mesosim/MELoop.h>
 #include "MSLane.h"
@@ -27,11 +28,13 @@
 #include "MSNet.h"
 #include "MSParkingArea.h"
 #include "MSStoppingPlace.h"
+#include "MSRouteHandler.h"
 #include "MSStop.h"
 
 // ===========================================================================
 // method definitions
 // ===========================================================================
+
 double
 MSStop::getEndPos(const SUMOVehicle& veh) const {
     const double brakePos = veh.getEdge() == getEdge() ? veh.getPositionOnLane() + veh.getBrakeGap() : 0;
@@ -141,7 +144,7 @@ MSStop::write(OutputDevice& dev) const {
     if (pars.started >= 0 && (pars.parametersSet & STOP_STARTED_SET) == 0) {
         dev.writeAttr(SUMO_ATTR_STARTED, time2string(pars.started));
     }
-    pars.writeParams(dev);
+    XMLHelpers::writeParams(dev, pars);
     dev.closeTag();
 }
 
@@ -152,7 +155,7 @@ MSStop::initPars(const SUMOVehicleParameter::Stop& stopPar) {
     parkingarea = static_cast<MSParkingArea*>(MSNet::getInstance()->getStoppingPlace(stopPar.parkingarea, SUMO_TAG_PARKING_AREA));
     chargingStation = MSNet::getInstance()->getStoppingPlace(stopPar.chargingStation, SUMO_TAG_CHARGING_STATION);
     overheadWireSegment = MSNet::getInstance()->getStoppingPlace(stopPar.overheadWireSegment, SUMO_TAG_OVERHEAD_WIRE_SEGMENT);
-    duration = stopPar.duration;
+    duration = stopPar.durationDist.isVariable() ? TIME2STEPS(stopPar.durationDist.sample(MSRouteHandler::getParsingRNG())) : stopPar.duration;
     triggered = stopPar.triggered;
     containerTriggered = stopPar.containerTriggered;
     joinTriggered = stopPar.joinTriggered || stopPar.join != "";

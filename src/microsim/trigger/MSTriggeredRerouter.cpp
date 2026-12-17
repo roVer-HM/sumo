@@ -39,6 +39,7 @@
 #include <utils/router/DijkstraRouter.h>
 #include <utils/common/RandHelper.h>
 #include <utils/common/WrappingCommand.h>
+#include <libsumo/TraCIConstants.h>
 #include <microsim/MSEdgeWeightsStorage.h>
 #include <microsim/MSLane.h>
 #include <microsim/MSLink.h>
@@ -98,7 +99,9 @@ MSTriggeredRerouter::MSTriggeredRerouter(const std::string& id,
     myPosition(pos),
     myRadius(radius),
     myTimeThreshold(timeThreshold),
-    myHaveParkProbs(false) {
+    myHaveParkProbs(false),
+    myHaveClosingUntil(false)
+{
     myInstances[id] = this;
     // build actors
     for (const MSEdge* const e : edges) {
@@ -179,11 +182,15 @@ MSTriggeredRerouter::myStartElement(int element,
             throw ProcessError(TLF("rerouter '%': Edge '%' to close is not known.", getID(), closed_id));
         }
         bool ok;
-        const std::string allow = attrs.getOpt<std::string>(SUMO_ATTR_ALLOW, getID().c_str(), ok, "", false);
-        const std::string disallow = attrs.getOpt<std::string>(SUMO_ATTR_DISALLOW, getID().c_str(), ok, "");
+        SVCPermissions permissions = SVC_UNSPECIFIED;
+        if (attrs.hasAttribute(SUMO_ATTR_ALLOW) || attrs.hasAttribute(SUMO_ATTR_DISALLOW)) {
+            const std::string allow = attrs.getOpt<std::string>(SUMO_ATTR_ALLOW, getID().c_str(), ok, "", false);
+            const std::string disallow = attrs.getOpt<std::string>(SUMO_ATTR_DISALLOW, getID().c_str(), ok, "");
+            permissions = parseVehicleClasses(allow, disallow);
+        }
         const SUMOTime until = attrs.getOptSUMOTimeReporting(SUMO_ATTR_UNTIL, nullptr, ok, TIME2STEPS(-1));
-        SVCPermissions permissions = parseVehicleClasses(allow, disallow);
         myParsedRerouteInterval.closed[closedEdge] = std::make_pair(permissions, STEPS2TIME(until));
+        myHaveClosingUntil |= until > 0;
     }
 
     if (element == SUMO_TAG_CLOSING_LANE_REROUTE) {
@@ -193,9 +200,9 @@ MSTriggeredRerouter::myStartElement(int element,
         if (closedLane == nullptr) {
             throw ProcessError(TLF("rerouter '%': Lane '%' to close is not known.", getID(), closed_id));
         }
-        bool ok;
         SVCPermissions permissions = SVC_AUTHORITY;
         if (attrs.hasAttribute(SUMO_ATTR_ALLOW) || attrs.hasAttribute(SUMO_ATTR_DISALLOW)) {
+            bool ok;
             const std::string allow = attrs.getOpt<std::string>(SUMO_ATTR_ALLOW, getID().c_str(), ok, "", false);
             const std::string disallow = attrs.getOpt<std::string>(SUMO_ATTR_DISALLOW, getID().c_str(), ok, "");
             permissions = parseVehicleClasses(allow, disallow);
@@ -331,7 +338,7 @@ MSTriggeredRerouter::myEndElement(int element) {
         // precompute permissionsAllowAll
         bool allowAll = true;
         for (const auto& entry : myParsedRerouteInterval.closed) {
-            allowAll = allowAll && entry.second.first == SVCAll;
+            allowAll = allowAll && entry.second.first == SVC_UNSPECIFIED;
             if (!allowAll) {
                 break;
             }
@@ -375,12 +382,14 @@ MSTriggeredRerouter::setPermissions(const SUMOTime currentTime) {
     for (const RerouteInterval& i : myIntervals) {
         if (i.begin == currentTime && !(i.closed.empty() && i.closedLanes.empty()) /*&& i.permissions != SVCAll*/) {
             for (const auto& settings : i.closed) {
-                for (MSLane* lane : settings.first->getLanes()) {
-                    //std::cout << SIMTIME << " closing: intervalID=" << i.id << " lane=" << lane->getID() << " prevPerm=" << getVehicleClassNames(lane->getPermissions()) << " new=" << getVehicleClassNames(i.permissions) << "\n";
-                    lane->setPermissions(settings.second.first, i.id);
+                if (settings.second.first != SVC_UNSPECIFIED) {
+                    for (MSLane* lane : settings.first->getLanes()) {
+                        //std::cout << SIMTIME << " closing: intervalID=" << i.id << " lane=" << lane->getID() << " prevPerm=" << getVehicleClassNames(lane->getPermissions()) << " new=" << getVehicleClassNames(settings.second.first) << "\n";
+                        lane->setPermissions(settings.second.first, i.id);
+                    }
+                    settings.first->rebuildAllowedLanes();
+                    updateVehicles = true;
                 }
-                settings.first->rebuildAllowedLanes();
-                updateVehicles = true;
             }
             for (std::pair<MSLane*, SVCPermissions> settings : i.closedLanes) {
                 settings.first->setPermissions(settings.second, i.id);
@@ -392,12 +401,14 @@ MSTriggeredRerouter::setPermissions(const SUMOTime currentTime) {
         }
         if (i.end == currentTime && !(i.closed.empty() && i.closedLanes.empty()) /*&& i.permissions != SVCAll*/) {
             for (auto settings : i.closed) {
-                for (MSLane* lane : settings.first->getLanes()) {
-                    lane->resetPermissions(i.id);
-                    //std::cout << SIMTIME << " opening: intervalID=" << i.id << " lane=" << lane->getID() << " restore prevPerm=" << getVehicleClassNames(lane->getPermissions()) << "\n";
+                if (settings.second.first != SVC_UNSPECIFIED) {
+                    for (MSLane* lane : settings.first->getLanes()) {
+                        lane->resetPermissions(i.id);
+                        //std::cout << SIMTIME << " opening: intervalID=" << i.id << " lane=" << lane->getID() << " restore prevPerm=" << getVehicleClassNames(lane->getPermissions()) << "\n";
+                    }
+                    settings.first->rebuildAllowedLanes();
+                    updateVehicles = true;
                 }
-                settings.first->rebuildAllowedLanes();
-                updateVehicles = true;
             }
             for (std::pair<MSLane*, SVCPermissions> settings : i.closedLanes) {
                 settings.first->resetPermissions(i.id);
@@ -407,6 +418,7 @@ MSTriggeredRerouter::setPermissions(const SUMOTime currentTime) {
         }
     }
     if (updateVehicles) {
+        MSNet::getInstance()->setPermissionsFound();
         // only vehicles on the affected lanes had their bestlanes updated so far
         for (MSEdge* e : myEdges) {
             // also updates vehicles
@@ -512,11 +524,9 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
     if (reason == NOTIFICATION_LANE_CHANGE) {
         return false;
     }
-    // if we have a closingLaneReroute, only vehicles with a rerouting device can profit from rerouting (otherwise, edge weights will not reflect local jamming)
+    // if we have a closingLaneReroute it may still affect the network topology (i.e. by closing a turning lane).
+    // Even if the topology stays unchanged, vehicles with a rerouting device could reroute around jams that form due to capacity reduction
     const bool hasReroutingDevice = tObject.getDevice(typeid(MSDevice_Routing)) != nullptr;
-    if (rerouteDef->closedLanes.size() > 0 && !hasReroutingDevice) {
-        return true; // an active interval could appear later
-    }
     const MSEdge* lastEdge = tObject.getRerouteDestination();
 #ifdef DEBUG_REROUTER
     if (DEBUGCOND(tObject)) {
@@ -676,12 +686,12 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
     const MSEdge* newEdge = lastEdge;
     // ok, try using a new destination
     double newArrivalPos = -1;
-    const MSEdgeVector closedEdges = rerouteDef->getClosedEdges();
-    const bool destUnreachable = std::find(closedEdges.begin(), closedEdges.end(), lastEdge) != closedEdges.end();
+    const MSEdgeVector closed = rerouteDef->getClosedEdges();
+    const bool destUnreachable = std::find(closed.begin(), closed.end(), lastEdge) != closed.end();
     bool keepDestination = false;
     // if we have a closingReroute, only assign new destinations to vehicles which cannot reach their original destination
     // if we have a closingLaneReroute, no new destinations should be assigned
-    if (closedEdges.empty() || destUnreachable || rerouteDef->isVia) {
+    if (closed.empty() || destUnreachable || (rerouteDef->isVia && affected(tObject.getUpcomingEdgeIDs(), closed))) {
         newEdge = rerouteDef->edgeProbs.getOverallProb() > 0 ? rerouteDef->edgeProbs.get() : lastEdge;
         assert(newEdge != nullptr);
         if (newEdge == &mySpecialDest_terminateRoute) {
@@ -703,9 +713,17 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
     ConstMSEdgeVector edges;
     std::vector<MSTransportableRouter::TripItem> items;
     // we have a new destination, let's replace the route (if it is affected)
-    MSEdgeVector closed = rerouteDef->getClosedEdges();
     Prohibitions prohibited = rerouteDef->getClosed();
-    if (rerouteDef->closed.empty() || destUnreachable || rerouteDef->isVia || affected(tObject.getUpcomingEdgeIDs(), closed)) {
+    if (rerouteDef->closed.empty() || destUnreachable || affected(tObject.getUpcomingEdgeIDs(), closed)) {
+        if (tObject.ignoreTransientPermissions()) {
+            // after learning about network changes, the driver must no longer forget them
+            if (!myHaveClosingUntil) {
+                tObject.setRoutingMode(tObject.getRoutingMode() & ~libsumo::ROUTING_MODE_IGNORE_TRANSIENT_PERMISSIONS);
+            } else if (hasReroutingDevice && dynamic_cast<MSDevice_Routing*>(tObject.getDevice(typeid(MSDevice_Routing)))->getPeriod() > 0) {
+                WRITE_WARNINGF(TL("Periodic rerouting and rerouting mode 8 for vehicle '%' are incompatible with closingReroute attribute 'until' in rerouter (vehicle may return to an invalid route."),
+                        tObject.getID(), getID());
+            }
+        }
         if (tObject.isVehicle()) {
             SUMOVehicle& veh = static_cast<SUMOVehicle&>(tObject);
             ConstMSEdgeVector prevEdges = veh.getRoute().getEdges();
@@ -752,7 +770,7 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
                 if (DEBUGCOND(tObject)) std::cout << "   rerouting:  newDest=" << newEdge->getID()
                                                       << " newEdges=" << toString(edges)
                                                       << " newArrivalPos=" << newArrivalPos << " numClosed=" << rerouteDef->closed.size()
-                                                      << " destUnreachable=" << destUnreachable << " containsClosed=" << veh.getRoute().containsAnyOf(rerouteDef->getClosedEdges()) << "\n";
+                                                      << " destUnreachable=" << destUnreachable << " containsClosed=" << veh.getRoute().containsAnyOf(closed) << "\n";
 #endif
                 if (ok && newArrivalPos != -1) {
                     // must be called here because replaceRouteEdges may also set the arrivalPos
@@ -762,6 +780,7 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
             }
         } else {
             // person rerouting here
+            MSPerson& person = static_cast<MSPerson&>(tObject);
             MSTransportableRouter& router = hasReroutingDevice
                                             ? MSRoutingEngine::getIntermodalRouterTT(tObject.getRNGIndex(), prohibited)
                                             : MSNet::getInstance()->getIntermodalRouter(tObject.getRNGIndex(), 0, prohibited);
@@ -769,6 +788,9 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
                                                 rerouteDef->isVia ? newEdge->getLength() / 2. : tObject.getParameter().arrivalPos, "",
                                                 tObject.getMaxSpeed(), nullptr, tObject.getVTypeParameter(), 0, now, items);
             if (!rerouteDef->isVia) {
+                // current reroute destination is the arrival edge of the whole
+                // plan so we need to replace all remaining stages
+                const int numStages = person.getNumRemainingStages();
                 if (success) {
                     for (const MSTransportableRouter::TripItem& it : items) {
                         if (!it.edges.empty() && !edges.empty() && edges.back() == it.edges.front()) {
@@ -776,12 +798,12 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
                         }
                         edges.insert(edges.end(), std::make_move_iterator(it.edges.begin()), std::make_move_iterator(it.edges.end()));
                         if (!edges.empty()) {
-                            static_cast<MSPerson&>(tObject).replaceWalk(edges, tObject.getPositionOnLane(), 0, 1);
+                            person.replaceWalk(edges, tObject.getPositionOnLane(), 0, numStages);
                         }
                     }
                 } else {
                     // maybe the pedestrian model still finds a way (JuPedSim)
-                    static_cast<MSPerson&>(tObject).replaceWalk({tObject.getEdge(), newEdge}, tObject.getPositionOnLane(), 0, 1);
+                    person.replaceWalk({tObject.getEdge(), newEdge}, tObject.getPositionOnLane(), 0, numStages);
                 }
             }
         }
@@ -790,7 +812,7 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
         }
     }
     // it was only a via so calculate the remaining part
-    if (rerouteDef->isVia) {
+    if (rerouteDef->isVia && newEdge != lastEdge) {
         if (tObject.isVehicle()) {
             SUMOVehicle& veh = static_cast<SUMOVehicle&>(tObject);
             if (!edges.empty()) {
@@ -809,7 +831,7 @@ MSTriggeredRerouter::triggerRouting(SUMOTrafficObject& tObject, MSMoveReminder::
             if (DEBUGCOND(tObject)) std::cout << "   rerouting:  newDest=" << newEdge->getID()
                                                   << " newEdges=" << toString(edges)
                                                   << " useNewRoute=" << useNewRoute << " newArrivalPos=" << newArrivalPos << " numClosed=" << rerouteDef->closed.size()
-                                                  << " destUnreachable=" << destUnreachable << " containsClosed=" << veh.getRoute().containsAnyOf(rerouteDef->getClosedEdges()) << "\n";
+                                                  << " destUnreachable=" << destUnreachable << " containsClosed=" << veh.getRoute().containsAnyOf(closed) << "\n";
 #endif
             if (useNewRoute && newArrivalPos != -1) {
                 // must be called here because replaceRouteEdges may also set the arrivalPos

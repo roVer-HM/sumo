@@ -349,6 +349,17 @@ MSSimpleTrafficLightLogic::saveState(OutputDevice& out) const {
 }
 
 
+void
+MSSimpleTrafficLightLogic::loadState(MSTLLogicControl& tlcontrol, SUMOTime t, int step, SUMOTime spentDuration, SUMOTime nextSwitch, SUMOTime timeInCycle, bool active) {
+    MSTrafficLightLogic::loadState(tlcontrol, t, step, spentDuration, nextSwitch, timeInCycle, active);
+    myPhases[myStep]->myLastSwitch = t - spentDuration;
+    if (!myCoordinated && myStep != 0) {
+        // the time in cycle counts from the last start of phase 0
+        myPhases[0]->myLastSwitch = t - timeInCycle;
+    }
+}
+
+
 const std::string
 MSSimpleTrafficLightLogic::getParameter(const std::string& key, const std::string defaultValue) const {
     if (key == "cycleTime") {

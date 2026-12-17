@@ -67,10 +67,24 @@ public:
         SUMOTime minorPenalty;
         bool overtaking;
         double edgeLength;
+        double lookahead;
+    };
+
+    enum Proceed_Status {
+        /// @brief mayProceed was not called
+        PROCEED_UNKNOWN = 0,
+        /// @brief the vehicle may proceed to the next segment
+        PROCEED_YES = 1,
+        /// @brief the vehicle must stay on the current segment
+        PROCEED_NO = 2,
+        /// @brief vehicle want's to change to right lane
+        PROCEED_NO_TLS = 4,
+        /// @brief vehicle want's to change to right lane
+        PROCEED_NO_STOP = 8,
     };
 
 
-private:
+protected:
     class Queue {
     public:
         Queue(const SVCPermissions permissions) : myPermissions(permissions) {}
@@ -195,6 +209,15 @@ public:
      */
     SUMOTime hasSpaceFor(const MEVehicle* const veh, const SUMOTime entryTime, int& qIdx, const bool init = false) const;
 
+    /// @brief update entry blockTime for all queues
+    virtual void updateEntryBlockTime(SUMOTime /*time*/) {}
+
+    /// @brief model specific queue state (e.g. the gap times of meso-ltm) for saving / loading
+    virtual std::string getQueueExtraState(int /*qIdx*/) const {
+        return "";
+    }
+    virtual void loadQueueExtraState(int /*qIdx*/, const std::string& /*state*/, SUMOTime /*offset*/) {}
+
     /** @brief Inserts (emits) vehicle into the segment
      *
      * @param[in] veh The vehicle to emit
@@ -221,6 +244,14 @@ public:
     inline const std::vector<MEVehicle*>& getQueue(int index) const {
         assert(index < (int)myQueues.size());
         return myQueues[index].getVehicles();
+    }
+
+    /// @brief Update interpolated positions for all vehicles on this segment
+    void updateMesoPositions() const;
+
+    /// @brief Invalidate the cached interpolated positions
+    void invalidateMesoPositions() const {
+        myMesoPositionUpdateTime = SUMOTime_MIN;
     }
 
     inline SUMOTime getQueueBlockTime(int index) const {
@@ -299,6 +330,9 @@ public:
      */
     double getMeanSpeed(bool useCache) const;
 
+    /// @brief Maximum vehicle speed for the given queue, accounting for internal junction segments.
+    double getVehicleMaxSpeed(const MEVehicle& veh, int queueIndex) const;
+
     /// @brief reset myLastMeanSpeedUpdate
     void resetCachedSpeeds();
 
@@ -335,9 +369,9 @@ public:
      * In case of disabled junction control it returns always true.
      *
      * @param[in] veh The vehicle in question
-     * @return Whether it may pass to the next segment
+     * @return bitsset from Proceed_Status indicating whether veh may pass to the next segment
      */
-    bool isOpen(const MEVehicle* veh) const;
+    int isOpen(const MEVehicle* veh) const;
 
     /** @brief Removes the vehicle from the segment, adapting its parameters
      *
@@ -346,7 +380,7 @@ public:
      * @param[in] time the leave time
      * @todo Isn't always time == veh->getEventTime?
      */
-    void send(MEVehicle* veh, MESegment* const next, const int nextQIdx, SUMOTime time, const MSMoveReminder::Notification reason);
+    virtual void send(MEVehicle* veh, MESegment* const next, const int nextQIdx, SUMOTime time, const MSMoveReminder::Notification reason);
 
     /** @brief Adds the vehicle to the segment, adapting its parameters
      *
@@ -392,6 +426,16 @@ public:
     /// @brief get the last headway time in seconds
     inline double getLastHeadwaySeconds() const {
         return STEPS2TIME(myLastHeadway);
+    }
+
+    /// @brief get the last headway time
+    inline SUMOTime getLastHeadway() const {
+        return myLastHeadway;
+    }
+
+    /// @brief restores the last headway time (when loading state)
+    void setLastHeadway(SUMOTime headway) {
+        myLastHeadway = headway;
     }
 
     /// @brief get the earliest entry time in seconds
@@ -494,13 +538,25 @@ public:
         myTLSPenalty = false;
     }
 
+    void setStartOffset(double offset) {
+        myStartOffset = offset;
+    }
+
     /// @brief convert net time gap (leader back to follower front) to gross time gap (leader front to follower front)
     inline SUMOTime getMinTauWithVehLength(double lengthWithGap, double vehicleTau) const {
         return (SUMOTime)((double)myTau_ff * vehicleTau + lengthWithGap * myTau_length);
     }
 
-private:
-    bool overtake();
+    /// @brief like getMinTauWithVehLength but using the jam-state dependent net time gap of the given queue (as in getMeanSpeed)
+    inline SUMOTime getTauWithVehLength(int qIdx, double lengthWithGap, double vehicleTau) const {
+        assert(qIdx >= 0 && qIdx < (int)myQueues.size());
+        const SUMOTime tau = myQueues[qIdx].getOccupancy() < myJamThreshold ? myTau_ff : myTau_jf;
+        return tauWithVehLength(tau, lengthWithGap, vehicleTau);
+    }
+
+protected:
+    /// @brief whether veh overtakes the queue's last vehicle, drawn from a number specific to vehicle and segment
+    bool overtake(const MEVehicle* veh) const;
 
     void setSpeedForQueue(double newSpeed, SUMOTime currentTime,
                           SUMOTime blockTime, const std::vector<MEVehicle*>& vehs);
@@ -531,7 +587,31 @@ private:
 
     SUMOTime getTauJJ(double nextQueueSize, double nextQueueCapacity, double nextJamThreshold) const;
 
-private:
+    /// @brief compute current headway depending on traffic state
+    virtual SUMOTime computeHeadway(Queue& q, const Queue& qNext, const MESegment* const next, const MEVehicle* veh) const;
+
+    /// @brief check jam-avoidance constraints during insertion
+    virtual bool hasSpaceForInsertion(const Queue& q, int qIdx, double newOccupancy, SUMOTime entryTime) const;
+
+    /// @brief whether space vacated by vehicles that left the given queue has not yet reached the upstream end
+    virtual bool hasTravelingGaps(int /*qIdx*/, SUMOTime /*time*/) const {
+        return false;
+    }
+
+    /// @brief the (distance, depth) pairs at which a downstream edge was searched with a given lane reach
+    typedef std::map<std::pair<const MSEdge*, std::vector<int> >, std::vector<std::pair<double, int> > > SearchedMap;
+
+    /** @brief add the queues leading to the successors of the given downstream edge to myFollowerMap
+     * @param[in] edge The downstream edge
+     * @param[in] reach For every lane of myEdge, the lanes of edge that can be reached without changing lanes
+     * @param[in] dist The distance between the end of myEdge and the start of edge
+     * @param[in] lookahead The lookahead distance from the end of myEdge
+     * @param[in] depth The position of edge after myEdge
+     * @param[in, out] searched The searches so far, to skip those that cannot add anything
+     */
+    void addDownstreamFollowers(const MSEdge& edge, const std::vector<int>& reach, const double dist, const double lookahead, const int depth, SearchedMap& searched);
+
+protected:
     /// @brief The microsim edge this segment belongs to
     const MSEdge& myEdge;
 
@@ -562,6 +642,9 @@ private:
 
     /// @brief Whether overtaking is permitted on this segment
     bool myOvertaking;
+
+    /// @brief this segment's part of the overtaking draws (hash of edge id and segment index in the upper 32 bits)
+    long long int myOvertakeKey = 0;
     /// @}
 
     /// @brief Headway parameter for computing gross time headyway from net time headway, length and edge speed
@@ -585,6 +668,9 @@ private:
     /// @brief The follower edge to allowed que index mapping for multi queue segments
     std::map<const MSEdge*, int> myFollowerMap;
 
+    /// @brief The number of route edges after myEdge to look up in myFollowerMap
+    int myLookahead = 1;
+
     /// @brief the last headway
     SUMOTime myLastHeadway;
 
@@ -593,13 +679,21 @@ private:
     static MSEdge myDummyParent;
     static MESegment myVaporizationTarget;
 
+    static SVCPermissions myMultiModalWarnings;
+
     /// @brief the mean speed on this segment. Updated at event time or on demand
     mutable double myMeanSpeed;
 
     /// @brief the time at which myMeanSpeed was last updated
     mutable SUMOTime myLastMeanSpeedUpdate;
 
+    /// @brief The time step of the last interpolated position update
+    mutable SUMOTime myMesoPositionUpdateTime = SUMOTime_MIN;
+
 private:
+    /// @brief Distance from the start of the edge for position interpolation
+    double myStartOffset = 0;
+
     /// @brief Invalidated copy constructor.
     MESegment(const MESegment&);
 

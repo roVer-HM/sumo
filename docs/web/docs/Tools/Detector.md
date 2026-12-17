@@ -115,7 +115,7 @@ It requires the use of an input flow file and then performs a comparison between
 
 # edgeDataFromFlow.py
 
-This script converts [detector flow files](../Demand/Routes_from_Observation_Points.md#computing_flows) to into [edgeData format](../Simulation/Output/Lane-_or_Edge-based_Traffic_Measures.md#edge-based_network_states) (i.e. to be used by [routeSampler.py](Turns.md#edge_counts) or for [visualization in sumo-gui](../sumo-gui.md#visualizing_edge-related_data))
+This script converts [detector flow files](../Demand/Routes_from_Observation_Points.md#computing_flows) to [edgeData format](../Simulation/Output/Lane-_or_Edge-based_Traffic_Measures.md#edge-based_network_states) (i.e. to be used by [routeSampler.py](Turns.md#edge_counts) or for [visualization in sumo-gui](../sumo-gui.md#visualizing_edge-related_data))
 Example:
 ```
 <SUMO_HOME>/tools/detector/edgeDataFromFlow.py -d input_detectors.det.xml -f input_flows.txt -o edgedata.xml
@@ -123,9 +123,10 @@ Example:
 
 # filterFlows.py
 
-Filters a flow file by detector ids and time range
-```
-<SUMO_HOME>/tools/detector/edgeDataFromFlow.py -d det1,det2 -f input_flows.txt -b 3600 -e 7200 -o output_flows.txt
+Filter detector measurements by ID and time. The begin and end values are in minutes. The begin value is included and the end value is excluded.
+
+```bash
+<SUMO_HOME>/tools/detector/filterFlows.py -d det1,det2 -f input_flows.txt -b 60 -e 120 -o output_flows.txt
 ```
 
 # mapDetectors.py
@@ -140,4 +141,47 @@ det2;52.432373;13.496142
 It can be turned into a file with detectors with:
 ```
 <SUMO_HOME>/tools/detector/mapDetectors.py -n net.net.xml -d  det.csv -o det.add.xml
+```
+
+
+# flow2POI.py
+
+This script converts [detector flow files](../Demand/Routes_from_Observation_Points.md#computing_flows) to [POIs](../Simulation/Shapes.md#poi_point_of_interest_definitions).
+The total traffic count will be written into the `type` attribute of the poi for streamlined visualization of localized flow values.
+Aggregated traffic values (i.e. hourly) will be written as `<param`> elements of the respective POI which makes it easy to show the respective value using gui-setting *Show poi text param*.
+
+```
+<SUMO_HOME>/tools/detector/flow2POI.py -d input_detectors.add.xml -f input_flows.txt -o pois.add.xml -i 60
+```
+
+# flowConservation.py
+
+This script reads a network and an [edgeData file](../Simulation/Output/Lane-_or_Edge-based_Traffic_Measures.md#edge-based_network_states) to find data that violates conservation of flow at each junction where enough data is available to determine this.  The algorithm looks upstream and downstream to estimate missing values (i.e. if only incoming flow is available from traffic light detectors). By setting option **--symmetry-threshold** missing values can estimated from the reverse direction for edges with traffic below the given threshold.
+
+```
+<SUMO_HOME>/tools/detector/flowConservation.py -n net.net.xml -e input_edgedata.xml
+```
+
+# plotFlows.py
+
+Plot detector counts over time from one or more [detector flow files](../Demand/Routes_from_Observation_Points.md#computing_flows). Use `-i` to choose the aggregation interval in minutes, `--reference-flow` to add a comparison series, or `--csv-output` to write the aggregated values. The default image format is PNG.
+
+```bash
+<SUMO_HOME>/tools/detector/plotFlows.py -d input_detectors.det.xml -i 15 input_flows.txt
+```
+
+# routeUsage.py
+
+Summarize how many vehicles use each route in a flow file. For a route distribution, calculate expected usage from its weights. Use `--threshold` with `--unused-output` to save IDs with expected usage at or below the threshold. The optional route file maps route IDs to edge sequences for `--flow-restrictions`.
+
+```bash
+<SUMO_HOME>/tools/detector/routeUsage.py --threshold 5 --unused-output low_usage.txt flows.xml routes.xml
+```
+
+# validate.py
+
+Compare measured detector counts and speeds against simulated counts from dfrouter validation detector output. Supply the original flow file, the detector definitions, and the validation output. The tool writes a flow PNG and a speed PNG per detector.
+
+```bash
+<SUMO_HOME>/tools/detector/validate.py -d input_detectors.det.xml -v validation.xml -i 15 input_flows.txt
 ```

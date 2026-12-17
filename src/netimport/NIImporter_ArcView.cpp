@@ -38,7 +38,7 @@
 #include <netbuild/NBNode.h>
 #include <netbuild/NBNodeCont.h>
 #include <netimport/NINavTeqHelper.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/sysframe/GeoConvHelper.h>
 #include <utils/common/FileHelpers.h>
 #include "NILoader.h"
 #include "NIImporter_ArcView.h"
@@ -52,6 +52,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
+#include <gdal_version.h>
 #include <ogrsf_frmts.h>
 #if __GNUC__ > 3
 #pragma GCC diagnostic pop

@@ -427,7 +427,7 @@ GNEAdditional::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
     // build common options
-    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected);
+    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork(), true);
     // show option to open additional dialog
     if (myTagProperty->hasDialog()) {
         GUIDesigns::buildFXMenuCommand(ret, TL("Open ") + getTagStr() + TL(" Dialog"), getACIcon(), &parent, MID_OPEN_ADDITIONAL_DIALOG);
@@ -570,7 +570,7 @@ bool
 GNEAdditional::isValidAdditionalID(const std::string& value) const {
     if (!isTemplate() && (value == getID())) {
         return true;
-    } else if (SUMOXMLDefinitions::isValidAdditionalID(value)) {
+    } else if (StringUtils::isValidAdditionalID(value)) {
         return (myNet->getAttributeCarriers()->retrieveAdditional(myTagProperty->getTag(), value, false) == nullptr);
     } else {
         return false;
@@ -584,7 +584,7 @@ GNEAdditional::isValidAdditionalID(const std::vector<SumoXMLTag>& tags, const st
         return true;
     } else if (!isTemplate() && (value == getID())) {
         return true;
-    } else if (SUMOXMLDefinitions::isValidAdditionalID(value)) {
+    } else if (StringUtils::isValidAdditionalID(value)) {
         return (myNet->getAttributeCarriers()->retrieveAdditionals(tags, value, false) == nullptr);
     } else {
         return false;
@@ -598,7 +598,7 @@ GNEAdditional::isValidDetectorID(const std::string& value) const {
         return true;
     } else if (!isTemplate() && (value == getID())) {
         return true;
-    } else if (SUMOXMLDefinitions::isValidDetectorID(value)) {
+    } else if (StringUtils::isValidDetectorID(value)) {
         return (myNet->getAttributeCarriers()->retrieveAdditional(myTagProperty->getTag(), value, false) == nullptr);
     } else {
         return false;
@@ -610,7 +610,7 @@ bool
 GNEAdditional::isValidDetectorID(const std::vector<SumoXMLTag>& tags, const std::string& value) const {
     if (!isTemplate() && (value == getID())) {
         return true;
-    } else if (SUMOXMLDefinitions::isValidDetectorID(value)) {
+    } else if (StringUtils::isValidDetectorID(value)) {
         return (myNet->getAttributeCarriers()->retrieveAdditionals(tags, value, false) == nullptr);
     } else {
         return false;
@@ -714,17 +714,8 @@ GNEAdditional::replaceAdditionalChildLanes(const std::string& value) {
 
 void
 GNEAdditional::replaceAdditionalParent(SumoXMLTag tag, const std::string& value, const int parentIndex) {
-    std::vector<GNEAdditional*> newParentAdditionals;
-    // special case for calibrators and routeprobes
-    if (value.size() > 0) {
-        newParentAdditionals = getParentAdditionals();
-        if ((newParentAdditionals.size() == 0) && (parentIndex == 0)) {
-            newParentAdditionals.push_back(myNet->getAttributeCarriers()->retrieveAdditional(tag, value));
-        } else {
-            newParentAdditionals[parentIndex] = myNet->getAttributeCarriers()->retrieveAdditional(tag, value);
-        }
-    }
-    GNEHierarchicalElement::updateParents(this, newParentAdditionals);
+    auto newAdditionalElement = myNet->getAttributeCarriers()->retrieveAdditional(tag, value, false);
+    GNEHierarchicalElement::updateParent(this, parentIndex, newAdditionalElement);
 }
 
 
@@ -1039,7 +1030,7 @@ GNEAdditional::drawSemiCircleGeometryPoint(const GUIVisualizationSettings& s, co
         glTranslated(pos.x(), pos.y(), 0.1);
         glRotated(rot, 0, 0, 1);
         // draw geometry point
-        GLHelper::drawFilledCircleDetailled(d, s.neteditSizeSettings.additionalGeometryPointRadius, fromAngle, toAngle);
+        GLHelper::drawFilledCircleDetailed(d, s.neteditSizeSettings.additionalGeometryPointRadius, fromAngle, toAngle);
         // pop geometry point matrix
         GLHelper::popMatrix();
     }

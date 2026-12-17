@@ -324,8 +324,8 @@ GNETagPropertiesDatabase::getHierarchyDepth() const {
 void
 GNETagPropertiesDatabase::writeAttributeHelp() const {
     const std::string opt = "attribute-help-output";
-    OutputDevice::createDeviceByOption(opt);
-    OutputDevice& dev = OutputDevice::getDeviceByOption(opt);
+    OptionsCont::createDeviceByOption(opt);
+    OutputDevice& dev = OptionsCont::getDeviceByOption(opt);
     dev << "# Netedit attribute help\n";
     for (const auto& tagProperty : myTagProperties) {
         if (tagProperty.second->getAttributeProperties().begin() == tagProperty.second->getAttributeProperties().end()) {
@@ -1920,6 +1920,11 @@ GNETagPropertiesDatabase::fillAdditionalElements() {
                                    GNEAttributeProperties::Edit::EDITMODE | GNEAttributeProperties::Edit::DIALOGEDITOR,
                                    TL("The id of the route the vehicle shall drive along"));
 
+        new GNEAttributeProperties(myTagProperties[currentTag], SUMO_ATTR_ROUTEPROBE,
+                                   GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE,
+                                   GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
+                                   TL("The id of the routeProbe element from which to determine the route distribution for generated vehicles"));
+
         // at least one of the following attributes must be defined
 
         new GNEAttributeProperties(myTagProperties[currentTag], SUMO_ATTR_VEHSPERHOUR,
@@ -2222,6 +2227,12 @@ GNETagPropertiesDatabase::fillShapeElements() {
                                    TL("Angle of rendered image in degree"),
                                    toString(Shape::DEFAULT_ANGLE));
 
+        new GNEAttributeProperties(myTagProperties[currentTag], SUMO_ATTR_HEIGHT,
+                                   GNEAttributeProperties::Property::FLOAT | GNEAttributeProperties::Property::POSITIVE | GNEAttributeProperties::Property::DEFAULTVALUE,
+                                   GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
+                                   TL("Height of polygon in meters"),
+                                   toString(Shape::DEFAULT_HEIGHT));
+
         new GNEAttributeProperties(myTagProperties[currentTag], SUMO_ATTR_GEO,
                                    GNEAttributeProperties::Property::BOOL | GNEAttributeProperties::Property::DEFAULTVALUE,
                                    GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE | GNEAttributeProperties::Edit::GEOEDITOR,
@@ -2237,6 +2248,7 @@ GNETagPropertiesDatabase::fillShapeElements() {
                                    GNEAttributeProperties::Property::BOOL,
                                    GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE | GNEAttributeProperties::Edit::NETEDITEDITOR,
                                    TL("Toggle close or open shape"));
+
     }
     currentTag = SUMO_TAG_POI;
     {
@@ -2702,7 +2714,7 @@ GNETagPropertiesDatabase::fillDemandElements() {
         // set values of tag
         myTagProperties[currentTag] = new GNETagProperties(currentTag, mySetTagProperties[GNE_TAG_SUPERMODE_DEMAND],
                 GNETagProperties::Type::DEMANDELEMENT | GNETagProperties::Type::DISTRIBUTIONREF,
-                GNETagProperties::Property::XMLCHILD | GNETagProperties::Property::NOPARAMETERS,
+                GNETagProperties::Property::NOTDRAWABLE | GNETagProperties::Property::NOTSELECTABLE | GNETagProperties::Property::XMLCHILD | GNETagProperties::Property::NOPARAMETERS,
                 GNETagProperties::Over::VIEW,
                 FileBucket::Type::NOTHING,
                 GNETagProperties::Conflicts::NO_CONFLICTS,
@@ -6087,22 +6099,49 @@ GNETagPropertiesDatabase::fillCommonAttributes(GNETagProperties* tagProperties) 
                 GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::FILESAVE | GNEAttributeProperties::Property::DEFAULTVALUE,
                 GNEAttributeProperties::Edit::NETEDITEDITOR,
                 TL("The path to the file to save this element (not editable for network elements)"));
-        commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::AdditionalFileExtensions.getStrings());
         commonAttribute->setAlternativeName(TL("File"));
+        // set filename extension
+        if (tagProperties->isAdditionalElement()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::AdditionalFileExtensions.getStrings());
+        } else if (tagProperties->isDemandElement()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::RouteFileExtensions.getStrings());
+        } else if (tagProperties->isMeanData()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::MeanDataFileExtensions.getStrings());
+        } else {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::XMLFileExtensions.getStrings());
+        }
     } else if (tagProperties->saveInParentFile()) {
         commonAttribute = new GNEAttributeProperties(tagProperties, GNE_ATTR_SAVEFILE,
                 GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::FILESAVE | GNEAttributeProperties::Property::DEFAULTVALUE,
                 GNEAttributeProperties::Edit::NETEDITEDITOR,
                 TL("The path to the file to save this element (the same of their parent)"));
-        commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::AdditionalFileExtensions.getStrings());
         commonAttribute->setAlternativeName(TL("File"));
+        // set filename extension
+        if (tagProperties->isAdditionalElement()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::AdditionalFileExtensions.getStrings());
+        } else if (tagProperties->isDemandElement()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::RouteFileExtensions.getStrings());
+        } else if (tagProperties->isMeanData()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::MeanDataFileExtensions.getStrings());
+        } else {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::XMLFileExtensions.getStrings());
+        }
     } else {
         commonAttribute = new GNEAttributeProperties(tagProperties, GNE_ATTR_SAVEFILE,
                 GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::FILESAVE | GNEAttributeProperties::Property::DEFAULTVALUE,
                 GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE | GNEAttributeProperties::Edit::NETEDITEDITOR,
                 TL("The path to the file to save this element"));
-        commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::AdditionalFileExtensions.getStrings());
         commonAttribute->setAlternativeName(TL("File"));
+        // set filename extension
+        if (tagProperties->isAdditionalElement()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::AdditionalFileExtensions.getStrings());
+        } else if (tagProperties->isDemandElement()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::RouteFileExtensions.getStrings());
+        } else if (tagProperties->isMeanData()) {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::MeanDataFileExtensions.getStrings());
+        } else {
+            commonAttribute->setFilenameExtensions(SUMOXMLDefinitions::XMLFileExtensions.getStrings());
+        }
     }
 
     // if this is a drawable element, add front and select attributes
@@ -6438,25 +6477,25 @@ GNETagPropertiesDatabase::fillCommonVehicleAttributes(GNETagProperties* tagPrope
 
     if (!calibratorFlow) {
         new GNEAttributeProperties(tagProperties, SUMO_ATTR_TYPE,
-                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE | GNEAttributeProperties::Property::UPDATEGEOMETRY | GNEAttributeProperties::Property::VTYPE,
-                GNEAttributeProperties::Edit::EDITMODE,
-                TL("The id of the vehicle type to use for this vehicle"),
-                DEFAULT_VTYPE_ID);
+                                   GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE | GNEAttributeProperties::Property::UPDATEGEOMETRY | GNEAttributeProperties::Property::VTYPE,
+                                   GNEAttributeProperties::Edit::EDITMODE,
+                                   TL("The id of the vehicle type to use for this vehicle"),
+                                   DEFAULT_VTYPE_ID);
         new GNEAttributeProperties(tagProperties, SUMO_ATTR_DEPARTEDGE,
-                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::UPDATEGEOMETRY | GNEAttributeProperties::Property::DEFAULTVALUE,
-                GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
-                TL("The index of the edge within route the vehicle starts at"));
+                                   GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::UPDATEGEOMETRY | GNEAttributeProperties::Property::DEFAULTVALUE,
+                                   GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
+                                   TL("The index of the edge within route the vehicle starts at"));
         new GNEAttributeProperties(tagProperties, SUMO_ATTR_ARRIVALEDGE,
-                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::UPDATEGEOMETRY | GNEAttributeProperties::Property::DEFAULTVALUE,
-                GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
-                TL("The index of the edge within route the vehicle ends at"));
+                                   GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::UPDATEGEOMETRY | GNEAttributeProperties::Property::DEFAULTVALUE,
+                                   GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
+                                   TL("The index of the edge within route the vehicle ends at"));
     }
 
     new GNEAttributeProperties(tagProperties, SUMO_ATTR_DEPARTLANE,
                                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE |  GNEAttributeProperties::Property::UPDATEGEOMETRY,
                                GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
                                TL("The lane on which the vehicle shall be inserted"),
-                               "first");
+                               "best_prob");
 
     new GNEAttributeProperties(tagProperties, SUMO_ATTR_DEPARTPOS,
                                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE |  GNEAttributeProperties::Property::UPDATEGEOMETRY,
@@ -6468,7 +6507,7 @@ GNETagPropertiesDatabase::fillCommonVehicleAttributes(GNETagProperties* tagPrope
                                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE,
                                GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
                                TL("The speed with which the vehicle shall enter the network"),
-                               "0");
+                               "avg");
 
     new GNEAttributeProperties(tagProperties, SUMO_ATTR_ARRIVALLANE,
                                GNEAttributeProperties::Property::STRING | GNEAttributeProperties::Property::DEFAULTVALUE |  GNEAttributeProperties::Property::UPDATEGEOMETRY,
@@ -6932,7 +6971,7 @@ GNETagPropertiesDatabase::fillJunctionModelAttributes(GNETagProperties* tagPrope
     new GNEAttributeProperties(tagProperties, SUMO_ATTR_IMPATIENCE,
                                GNEAttributeProperties::Property::FLOAT | GNEAttributeProperties::Property::POSITIVE | GNEAttributeProperties::Property::DEFAULTVALUE,
                                GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE  | GNEAttributeProperties::Edit::EXTENDEDEDITOR,
-                               TL("Willingess of drivers to impede vehicles with higher priority"),
+                               TL("Willingness of drivers to impede vehicles with higher priority"),
                                "0");
 }
 
@@ -7730,11 +7769,12 @@ GNETagPropertiesDatabase::fillCommonMeanDataAttributes(GNETagProperties* tagProp
             TL("Restrict output to the given list of edges given in file"));
     edgesFile->setFilenameExtensions(SUMOXMLDefinitions::OutputFileExtensions.getStrings());
 
-    new GNEAttributeProperties(tagProperties, SUMO_ATTR_AGGREGATE,
-                               GNEAttributeProperties::Property::BOOL | GNEAttributeProperties::Property::DEFAULTVALUE,
-                               GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
-                               TL("Whether the traffic statistic of all edges shall be aggregated into a single value"),
-                               GNEAttributeCarrier::FALSE_STR);
+    auto aggregate = new GNEAttributeProperties(tagProperties, SUMO_ATTR_AGGREGATE,
+            GNEAttributeProperties::Property::DISCRETE | GNEAttributeProperties::Property::DEFAULTVALUE,
+            GNEAttributeProperties::Edit::CREATEMODE | GNEAttributeProperties::Edit::EDITMODE,
+            TL("Whether the traffic statistic of all edges shall be aggregated into a single value"),
+            "false");
+    aggregate->setDiscreteValues({"true", "false", "taz"});
 }
 
 

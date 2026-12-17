@@ -30,6 +30,7 @@
 #include <typeinfo>
 #include <vector>
 #include <map>
+#include <mutex>
 #include <string>
 #include <fstream>
 #include <iostream>
@@ -268,7 +269,7 @@ public:
      * @param[in] stop The end time step of the simulation
      * @return Returns always 0
      * @todo Recheck return value
-     * @todo What exceptions may occure?
+     * @todo What exceptions may occur?
      */
     SimulationState simulate(SUMOTime start, SUMOTime stop);
 
@@ -853,6 +854,13 @@ public:
         return false;
     }
 
+    /// @brief grant exclusive access to pending emits
+    virtual void lockPendingEmits() const {}
+
+    /// @brief release exclusive access to pending emits
+    virtual void unlockPendingEmits() const {}
+
+
     MSMapMatcher* getMapMatcher() const;
 
     /// @brief find electrical substation by its id
@@ -872,7 +880,7 @@ protected:
     /// @brief check all lanes for type walkingArea
     bool checkWalkingarea();
 
-    /// @brief check wether bidirectional edges occur in the network
+    /// @brief check whether bidirectional edges occur in the network
     bool checkBidiEdges();
 
     /// @brief remove collisions from the previous simulation step
@@ -1064,6 +1072,8 @@ protected:
     mutable std::map<int, MSVehicleRouter*> myRouterEffort;
     mutable std::map<int, MSPedestrianRouter*> myPedestrianRouter;
     mutable std::map<int, MSTransportableRouter*> myIntermodalRouter;
+    /// @brief guards finding and building the routers above, which the simulation threads (rerouters, TraCI) may ask for at once
+    mutable std::mutex myRouterMutex;
 
     /// @brief An RTree structure holding lane IDs
     mutable std::pair<bool, NamedRTree> myLanesRTree;

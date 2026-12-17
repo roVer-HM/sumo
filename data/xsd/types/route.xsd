@@ -3,7 +3,23 @@
 
     <xsd:include schemaLocation="base.xsd" />
 
+    <xsd:complexType name="vTypeRefType">
+        <xsd:complexContent>
+            <xsd:extension base="vTypeBaseType">
+                <xsd:attribute name="id" type="idType" use="optional"/>
+            </xsd:extension>
+        </xsd:complexContent>
+    </xsd:complexType>
+
     <xsd:complexType name="vTypeType">
+        <xsd:complexContent>
+            <xsd:extension base="vTypeBaseType">
+                <xsd:attribute name="id" type="idType" use="required"/>
+            </xsd:extension>
+        </xsd:complexContent>
+    </xsd:complexType>
+
+    <xsd:complexType name="vTypeBaseType">
         <xsd:sequence>
             <xsd:element name="param" type="paramType" minOccurs="0" maxOccurs="unbounded"/>
             <xsd:sequence minOccurs="0">
@@ -27,7 +43,7 @@
                 <xsd:element name="param" type="paramType" minOccurs="0" maxOccurs="unbounded"/>
             </xsd:sequence>
         </xsd:sequence>
-        <xsd:attribute name="id" type="idType" use="required"/>
+        <xsd:attribute name="refId" type="idType"/>
         <xsd:attribute name="length" type="positiveFloatType"/>
         <xsd:attribute name="minGap" type="nonNegativeFloatType"/>
         <xsd:attribute name="maxSpeed" type="positiveFloatType"/>
@@ -72,6 +88,9 @@
         <xsd:attribute name="lcSpeedGainUrgency" type="nonNegativeFloatType"/>
         <xsd:attribute name="lcCooperativeRoundabout" type="nonNegativeFloatType"/>
         <xsd:attribute name="lcCooperativeSpeed" type="nonNegativeFloatTypeWithErrorValue"/>
+        <xsd:attribute name="lcCooperativeHelpTime" type="floatType"/>
+        <xsd:attribute name="lcCooperativeHelpThreshold" type="floatType"/>
+        <xsd:attribute name="lcCooperativeMinSpeed" type="nonNegativeFloatType"/>
         <xsd:attribute name="lcTurnAlignmentDistance" type="nonNegativeFloatType"/>
         <xsd:attribute name="lcImpatience" type="nonNegativeFloatType"/>
         <xsd:attribute name="lcTimeToImpatience" type="nonNegativeFloatType"/>
@@ -264,6 +283,7 @@
         <xsd:attribute name="resCoef_linear" type="floatType"/>
         <xsd:attribute name="resCoef_quadratic" type="floatType"/>
         <xsd:attribute name="curveResistance" type="floatType"/>
+        <xsd:attribute name="curveIntegration" type="floatType"/>
         <xsd:attribute name="roeckl_sharp_radius" type="floatType"/>
         <xsd:attribute name="roeckl_numerator" type="floatType"/>
         <xsd:attribute name="roeckl_numerator_sharp" type="floatType"/>
@@ -525,7 +545,6 @@
         <xsd:attribute name="toJunction" type="xsd:string"/>
         <xsd:attribute name="viaJunctions" type="xsd:string"/>
         <xsd:attribute name="type" type="xsd:string"/>
-        <xsd:attribute name="begin" type="timeType"/>
         <xsd:attribute name="end" type="timeType"/>
         <xsd:attribute name="period" type="periodType"/>
         <xsd:attribute name="vehsPerHour" type="nonNegativeFloatType"/>
@@ -561,6 +580,7 @@
         <xsd:complexContent>
             <xsd:extension base="flowWithoutIDType">
                 <xsd:attribute name="speed" type="nonNegativeFloatTypeWithErrorValue"/>
+                <xsd:attribute name="begin" type="timeType"/>
             </xsd:extension>
         </xsd:complexContent>
     </xsd:complexType>
@@ -572,6 +592,7 @@
                 <xsd:attribute name="reroute" type="boolType" use="optional"/>
                 <xsd:attribute name="departEdge" type="routeIndexType"/>
                 <xsd:attribute name="arrivalEdge" type="routeIndexType"/>
+                <xsd:attribute name="begin" type="departType"/>
             </xsd:extension>
         </xsd:complexContent>
     </xsd:complexType>
@@ -838,7 +859,7 @@
         <xsd:attribute name="posLat" type="floatType"/>
         <xsd:attribute name="friendlyPos" type="boolType"/>
         <xsd:attribute name="arrival" type="timeType"/>
-        <xsd:attribute name="duration" type="timeType"/>
+        <xsd:attribute name="duration" type="xsd:string"/>
         <xsd:attribute name="until" type="timeType"/>
         <xsd:attribute name="extension" type="timeType"/>
         <xsd:attribute name="index" type="xsd:string"/>
@@ -881,7 +902,7 @@
 
     <xsd:complexType name="vTypeDistributionType">
         <xsd:sequence minOccurs="0">
-            <xsd:element name="vType" type="vTypeType" maxOccurs="unbounded"/>
+            <xsd:element name="vType" type="vTypeRefType" maxOccurs="unbounded"/>
         </xsd:sequence>
         <xsd:attribute name="id" type="idType" use="required"/>
         <xsd:attribute name="vTypes" type="xsd:string" use="optional"/>

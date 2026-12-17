@@ -29,7 +29,7 @@
 #include <utils/gui/div/GUIGlobalViewObjectsHandler.h>
 #include <utils/gui/globjects/GUIGlObject.h>
 #include <utils/gui/globjects/GUIGlObjectTypes.h>
-#include <utils/xml/CommonXMLStructure.h>
+#include <utils/handlers/CommonXMLStructure.h>
 
 // ===========================================================================
 // enum
@@ -831,7 +831,7 @@ struct GNEViewNetHelper {
         bool selectEdges() const;
 
         /// @brief check if select show connections checkbox is enabled
-        bool showConnections() const;
+        bool showConnections(const GNEConnection* connection) const;
 
         /// @brief check if show sub-additionals
         bool showSubAdditionals() const;
@@ -841,6 +841,12 @@ struct GNEViewNetHelper {
 
         /// @brief check if we're editing elevation
         bool editingElevation() const;
+
+        /// @brief check if draw polygon symbols
+        bool showPolygonSymbols() const;
+
+        /// @brief draw filled walking areas
+        bool drawFilledWalkingAreas() const;
 
         /// @brief checkable button to show grid button
         MFXCheckableButton* menuCheckToggleGrid = nullptr;
@@ -889,6 +895,12 @@ struct GNEViewNetHelper {
 
         /// @brief check checkable to create auto create opposite edge
         MFXCheckableButton* menuCheckAutoOppositeEdge = nullptr;
+
+        /// @brief check checkable to show polygon symbols
+        MFXCheckableButton* menuCheckShowPolygonSymbols = nullptr;
+
+        /// @brief check checkable to draw filled walking areas
+        MFXCheckableButton* menuCheckDrawFilledWalkingAreas = nullptr;
 
     private:
         /// @brief pointer to net

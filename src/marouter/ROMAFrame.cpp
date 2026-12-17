@@ -33,7 +33,7 @@
 #include "ROMAFrame.h"
 #include <router/ROFrame.h>
 #include <utils/common/RandHelper.h>
-#include <utils/common/SystemFrame.h>
+#include <utils/sysframe/SystemFrame.h>
 #include <utils/vehicle/SUMOVehicleParameter.h>
 
 
@@ -58,7 +58,7 @@ ROMAFrame::fillOptions() {
     addImportOptions();
     addAssignmentOptions();
     // add rand options
-    RandHelper::insertRandOptions(oc);
+    SystemFrame::insertRandOptions(oc);
 }
 
 
@@ -243,7 +243,7 @@ ROMAFrame::checkOptions() {
         WRITE_ERRORF(TL("Invalid route choice method '%'."), oc.getString("route-choice-method"));
         return false;
     }
-    if (oc.getInt("paths") > 1 && (oc.getString("routing-algorithm") == "CH" || oc.getString("routing-algorithm") == "CHWrapper")) {
+    if (oc.getInt("paths") > 1 && (oc.getString("routing-algorithm") == "CH" || oc.getString("routing-algorithm") == "CHWrapper" || oc.getString("routing-algorithm") == "CCH")) {
         WRITE_WARNING(TL("Contraction hierarchies do not work with k shortest path search (please use a different routing algorithm)!"));
     }
     return true;

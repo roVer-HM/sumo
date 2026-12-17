@@ -19,6 +19,8 @@
 /****************************************************************************/
 #include <config.h>
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementLaneDouble.h>
 #include <netedit/GNENet.h>
@@ -31,6 +33,10 @@
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEOverheadWire::GNEOverheadWire(GNENet* net) :
     GNEAdditional(net, SUMO_TAG_OVERHEAD_WIRE_SECTION),
     myMoveElementLaneDouble(new GNEMoveElementLaneDouble(this, SUMO_ATTR_STARTPOS, myStartPosOverLane,
@@ -55,6 +61,9 @@ GNEOverheadWire::GNEOverheadWire(const std::string& id, GNENet* net, FileBucket*
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEOverheadWire::~GNEOverheadWire() {
@@ -93,7 +102,7 @@ GNEOverheadWire::writeAdditional(OutputDevice& device) const {
         device.writeAttr(SUMO_ATTR_OVERHEAD_WIRE_FORBIDDEN, myForbiddenInnerLanes);
     }
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     device.closeTag();
 }
 
@@ -217,7 +226,7 @@ GNEOverheadWire::drawLanePartialGL(const GUIVisualizationSettings& s, const GNES
             const RGBColor overheadWireColorBot = drawUsingSelectColor() ? s.colorSettings.selectedAdditionalColor : s.additionalSettings.overheadWireColorBot;
             // push layer matrix
             GLHelper::pushMatrix();
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             glTranslated(0, 0, getType() + offsetFront);
             // Set top color
             GLHelper::setColor(overheadWireColorTop);
@@ -276,7 +285,7 @@ GNEOverheadWire::drawJunctionPartialGL(const GUIVisualizationSettings& s, const 
         if (s.checkDrawAdditional(d, isAttributeCarrierSelected())) {
             // Add a draw matrix
             GLHelper::pushMatrix();
-            // Start with the drawing of the area traslating matrix to origin
+            // Start with the drawing of the area translating matrix to origin
             glTranslated(0, 0, getType() + offsetFront);
             // Set top color
             GLHelper::setColor(overheadWireColorTop);

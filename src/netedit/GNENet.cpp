@@ -107,7 +107,7 @@ GNENet::GNENet(GNEApplicationWindow* applicationWindow, NBNetBuilder* netBuilder
     // build templates
     myACTemplates->buildTemplates();
     // init junction and edges
-    initJunctionsAndEdges();
+    initJunctionsAndEdges(false);
     // check Z boundary
     if (myZBoundary.ymin() != Z_INITIALIZED) {
         myZBoundary.add(0, 0);
@@ -1432,8 +1432,35 @@ void
 GNENet::savePlain(const std::string& prefix, const OptionsCont& netconvertOptions) {
     // compute without volatile options
     computeAndUpdate(OptionsCont::getOptions(), false);
-    // save netconvert options
-    NWWriter_XML::writeNetwork(netconvertOptions, prefix, *myNetBuilder);
+    // check if we need to filter netedit options to netconvert
+    if (netconvertOptions.getFullName().find("netedit") != std::string::npos) {
+        OptionsCont* tmp = netconvertOptions.clone();
+        tmp->setApplicationName("netconvert", StringUtils::replace(netconvertOptions.getFullName(), "netedit", "netconvert"));
+        const std::vector<std::string> toReset = {
+            "sumo-net-file", "plain-output-prefix",
+            "additional-files", "route-files", "data-files", "meandata-files",
+            "sumocfg-file", "netecfg-file", "netccfg-file", "gui-settings-file",
+            "selection-file", "test-file", "tls-file", "edgetypes-file",
+            "ignore-missing-inputs", "autosave-netconvert-file",
+            "default.action-step-length", "default.speeddev"
+        };
+        for (const std::string& opt : toReset) {
+            if (tmp->exists(opt)) {
+                tmp->resetDefault(opt);
+                tmp->removeOption(opt);
+            }
+        }
+        tmp->removeSubTopic("Netedit");
+        tmp->removeSubTopic("Visualisation");
+        tmp->removeSubTopic("Visualization");
+        tmp->removeSubTopic("Time");
+        // save netconvert options
+        NWWriter_XML::writeNetwork(*tmp, prefix, *myNetBuilder);
+        delete tmp;
+    } else {
+        // save netconvert options
+        NWWriter_XML::writeNetwork(netconvertOptions, prefix, *myNetBuilder);
+    }
 }
 
 
@@ -1616,9 +1643,11 @@ GNENet::computeJunction(GNEJunction* junction) {
 
 
 void
-GNENet::requireRecompute() {
+GNENet::requireRecompute(const bool requireSaving) {
     myNeedRecompute = true;
-    mySavingStatus->requireSaveNetwork();
+    if (requireSaving) {
+        mySavingStatus->requireSaveNetwork();
+    }
 }
 
 
@@ -2928,7 +2957,7 @@ GNENet::getEdgeIDCounter() {
 // ===========================================================================
 
 void
-GNENet::initJunctionsAndEdges() {
+GNENet::initJunctionsAndEdges(bool afterVolatile) {
     // init edge types
     for (const auto& edgeType : myNetBuilder->getTypeCont()) {
         // register edge type
@@ -2937,7 +2966,7 @@ GNENet::initJunctionsAndEdges() {
     // init junctions (by default Crossing and walking areas aren't created)
     for (const auto& nodeName : myNetBuilder->getNodeCont().getAllNames()) {
         // create and register junction
-        myAttributeCarriers->registerJunction(new GNEJunction(this, myNetBuilder->getNodeCont().retrieve(nodeName), true));
+        myAttributeCarriers->registerJunction(new GNEJunction(this, myNetBuilder->getNodeCont().retrieve(nodeName), true), afterVolatile);
     }
     // init edges
     for (const auto& edgeName : myNetBuilder->getEdgeCont().getAllNames()) {
@@ -3017,7 +3046,13 @@ GNENet::computeAndUpdate(OptionsCont& neteditOptions, bool volatileOptions) {
     }
     // Reset Grid
     myGrid.reset();
-    myGrid.add(GeoConvHelper::getFinal().getConvBoundary());
+    if (GeoConvHelper::getFinal().getConvBoundary().isInitialised()) {
+        myGrid.add(GeoConvHelper::getFinal().getConvBoundary());
+    }
+    // make sure myGrid is initialized even for an empty net. This ensures that recentering an empty view uses a zoom of 100
+    if (myAttributeCarriers->getEdges().size() == 0) {
+        myGrid.add(Boundary(-50, -50, 50, 50));
+    }
     // if volatile options are true
     if (volatileOptions) {
         // check that net exist
@@ -3038,9 +3073,11 @@ GNENet::computeAndUpdate(OptionsCont& neteditOptions, bool volatileOptions) {
         // enable update geometry again
         myUpdateGeometryEnabled = true;
         // init again junction an edges (Additionals and shapes will be loaded after the end of this function)
-        initJunctionsAndEdges();
+        initJunctionsAndEdges(true);
         // init default vTypes again
         myAttributeCarriers->addDefaultVTypes();
+        // require save network
+        mySavingStatus->requireSaveNetwork();
     } else {
         // insert all junctions of grid again
         for (const auto& junction : myAttributeCarriers->getJunctions()) {

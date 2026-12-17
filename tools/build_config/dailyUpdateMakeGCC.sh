@@ -47,7 +47,7 @@ if test -e ../sumo_test_env/bin/activate; then
   # activate the virtual environment containing the python packages which are not available via apt
   source ../sumo_test_env/bin/activate
   # only-binary to make sonar happy
-  pip install --only-binary :all: -r docs/web/requirements.txt -r tools/req_test_server.txt
+  pip install --only-binary :all: -r docs/web/requirements.txt -r tools/req_test_server.txt >> $MAKELOG 2>&1
 fi
 GITREV=`tools/build_config/version.py -`
 date >> $MAKELOG
@@ -59,6 +59,7 @@ if make -j32 >> $MAKELOG 2>&1; then
   if make install >> $MAKELOG 2>&1; then
     if test "$FILEPREFIX" == "gcc"; then
       make -j distcheck >> $MAKELOG 2>&1 || (echo "make distcheck failed" | tee -a $STATUSLOG; tail -10 $MAKELOG)
+      for f in ../../*.gz ../../*.zip; do sha256sum $f > $f.sha256; done
     fi
   else
     echo "make install failed" | tee -a $STATUSLOG; tail -10 $MAKELOG

@@ -35,8 +35,8 @@
 #include <utils/common/UtilExceptions.h>
 #include <utils/common/ToString.h>
 #include <utils/common/StringUtils.h>
-#include <utils/geom/GeoConvHelper.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/sysframe/GeoConvHelper.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/vehicle/SUMOVehicleParserHelper.h>
 #include <microsim/MSBaseVehicle.h>
 #include <microsim/MSJunction.h>
@@ -51,7 +51,7 @@
 #include <microsim/output/MSStopOut.h>
 #include <microsim/traffic_lights/MSRailSignalControl.h>
 #include <utils/common/RandHelper.h>
-#include <utils/common/SystemFrame.h>
+#include <utils/sysframe/SystemFrame.h>
 #include <utils/traction_wire/Circuit.h>
 #include "MSFrame.h"
 
@@ -73,6 +73,7 @@ MSFrame::fillOptions() {
     oc.addOptionSubTopic("Time");
     oc.addOptionSubTopic("Processing");
     oc.addOptionSubTopic("Routing");
+    oc.addOptionSubTopic("Persons");
 
     // register configuration options
     //  register input options
@@ -85,9 +86,15 @@ MSFrame::fillOptions() {
     oc.addSynonyme("route-files", "routes");
     oc.addDescription("route-files", "Input", TL("Load routes descriptions from FILE(s)"));
 
+    oc.doRegister("ignore.routeelements", new Option_Bool(false));
+    oc.addDescription("ignore.routeelements", "Input", TL("Ignore route elements during loading of sumo-configs"));
+
     oc.doRegister("additional-files", 'a', new Option_FileName());
     oc.addSynonyme("additional-files", "additional");
     oc.addDescription("additional-files", "Input", TL("Load further descriptions from FILE(s)"));
+
+    oc.doRegister("ignore.additionalelements", new Option_Bool(false));
+    oc.addDescription("ignore.additionalelements", "Input", TL("Ignore additional elements during loading of sumo-configs"));
 
     oc.doRegister("weight-files", 'w', new Option_FileName());
     oc.addSynonyme("weight-files", "weights");
@@ -205,6 +212,14 @@ MSFrame::fillOptions() {
     oc.addDescription("queue-output", "Output", TL("Save the vehicle queues at the junctions (experimental)"));
     oc.doRegister("queue-output.period", new Option_String("-1", "TIME"));
     oc.addDescription("queue-output.period", "Output", TL("Save vehicle queues with the given period"));
+    oc.doRegister("queue-output.aggregation", new Option_String("-1", "TIME"));
+    oc.addDescription("queue-output.aggregation", "Output", TL("Write aggregated queue length statistics (max, median, 95th percentile) per edge for the given period (e.g. a traffic light cycle) instead of per-timestep data"));
+    oc.doRegister("queue-output.speed-threshold", new Option_Float(5.0 / 3.6));
+    oc.addDescription("queue-output.speed-threshold", "Output", TL("Maximum speed for counting a vehicle as queued"));
+    oc.doRegister("queue-output.percentile", new Option_Float(95.));
+    oc.addDescription("queue-output.percentile", "Output", TL("The percentile (0-100) to report as percentileQueueLength in aggregated queue output"));
+    oc.doRegister("queue-output.skip-empty", new Option_Bool(false));
+    oc.addDescription("queue-output.skip-empty", "Output", TL("Do not save data for time steps / intervals which have no queue (required for column based output formats)"));
 
     oc.doRegister("vtk-output", new Option_FileName());
     oc.addDescription("vtk-output", "Output", TL("Save complete vehicle positions inclusive speed values in the VTK Format (usage: /path/out will produce /path/out_$TIMESTEP$.vtp files)"));
@@ -427,7 +442,7 @@ MSFrame::fillOptions() {
     oc.addDescription("max-num-vehicles", "Processing", TL("Delay vehicle insertion to stay within the given maximum number"));
 
     oc.doRegister("max-num-persons", new Option_Integer(-1));
-    oc.addDescription("max-num-persons", "Processing", TL("Delay person insertion to stay within the given maximum number"));
+    oc.addDescription("max-num-persons", "Persons", TL("Delay person insertion to stay within the given maximum number"));
 
     oc.doRegister("max-num-teleports", new Option_Integer(-1));
     oc.addDescription("max-num-teleports", "Processing", TL("Abort the simulation if the given maximum number of teleports is exceeded"));
@@ -457,7 +472,7 @@ MSFrame::fillOptions() {
     oc.addDescription("time-to-teleport.remove-constraint", "Processing", TL("Whether rail-signal-constraint based deadlocks shall be cleared by removing a constraint"));
 
     oc.doRegister("time-to-teleport.ride", new Option_String("-1", "TIME"));
-    oc.addDescription("time-to-teleport.ride", "Processing", TL("The waiting time after which persons / containers waiting for a pickup are teleported. Negative values disable teleporting"));
+    oc.addDescription("time-to-teleport.ride", "Persons", TL("The waiting time after which persons / containers waiting for a pickup are teleported. Negative values disable teleporting"));
 
     oc.doRegister("time-to-teleport.bidi", new Option_String("-1", "TIME"));
     oc.addDescription("time-to-teleport.bidi", "Processing", TL("The waiting time after which vehicles on bidirectional edges are teleported"));
@@ -529,6 +544,9 @@ MSFrame::fillOptions() {
     oc.doRegister("railsignal.default-classes", new Option_StringVector(StringVector({"rail", "rail_fast", "rail_electric", "rail_urban", "subway"})));
     oc.addDescription("railsignal.default-classes", "Processing", TL("List vehicle classes that uses block-based insertion checks even when the network has no rail signals for them"));
 
+    oc.doRegister("slope-centered", new Option_Bool(false));
+    oc.addDescription("slope-centered", "Processing", TL("Compute slope at the vehicle center of mass instead of integrating over front and back"));
+
     oc.doRegister("time-to-impatience", new Option_String("180", "TIME"));
     oc.addDescription("time-to-impatience", "Processing", TL("Specify how long a vehicle may wait until impatience grows from 0 to 1, defaults to 300, non-positive values disable impatience growth"));
 
@@ -574,70 +592,74 @@ MSFrame::fillOptions() {
 
     // pedestrian model
     oc.doRegister("pedestrian.model", new Option_String("striping"));
-    oc.addDescription("pedestrian.model", "Processing", TL("Select among pedestrian models ['nonInteracting', 'striping', 'jupedsim', 'remote']"));
+    oc.addDescription("pedestrian.model", "Persons", TL("Select among pedestrian models ['nonInteracting', 'striping', 'jupedsim']"));
 
     oc.doRegister("pedestrian.timegap-crossing", new Option_Float(2.));
-    oc.addDescription("pedestrian.timegap-crossing", "Processing", TL("Minimal acceptable gap (in seconds) between two vehicles before starting to cross"));
+    oc.addDescription("pedestrian.timegap-crossing", "Persons", TL("Minimal acceptable gap (in seconds) between two vehicles before starting to cross"));
 
     oc.doRegister("pedestrian.striping.stripe-width", new Option_Float(0.64));
-    oc.addDescription("pedestrian.striping.stripe-width", "Processing", TL("Width of parallel stripes for segmenting a sidewalk (meters) for use with model 'striping'"));
+    oc.addDescription("pedestrian.striping.stripe-width", "Persons", TL("Width of parallel stripes for segmenting a sidewalk (meters) for use with model 'striping'"));
 
     oc.doRegister("pedestrian.striping.dawdling", new Option_Float(0.2));
-    oc.addDescription("pedestrian.striping.dawdling", "Processing", TL("Factor for random slow-downs [0,1] for use with model 'striping'"));
+    oc.addDescription("pedestrian.striping.dawdling", "Persons", TL("Factor for random slow-downs [0,1] for use with model 'striping'"));
 
     oc.doRegister("pedestrian.striping.mingap-to-vehicle", new Option_Float(0.25));
-    oc.addDescription("pedestrian.striping.mingap-to-vehicle", "Processing", TL("Minimal gap / safety buffer (in meters) from a pedestrian to another vehicle for use with model 'striping'"));
+    oc.addDescription("pedestrian.striping.mingap-to-vehicle", "Persons", TL("Minimal gap / safety buffer (in meters) from a pedestrian to another vehicle for use with model 'striping'"));
 
     oc.doRegister("pedestrian.striping.jamtime", new Option_String("300", "TIME"));
-    oc.addDescription("pedestrian.striping.jamtime", "Processing", TL("Time in seconds after which pedestrians start squeezing through a jam when using model 'striping' (non-positive values disable squeezing)"));
+    oc.addDescription("pedestrian.striping.jamtime", "Persons", TL("Time in seconds after which pedestrians start squeezing through a jam when using model 'striping' (non-positive values disable squeezing)"));
     oc.doRegister("pedestrian.striping.jamtime.crossing", new Option_String("10", "TIME"));
-    oc.addDescription("pedestrian.striping.jamtime.crossing", "Processing", TL("Time in seconds after which pedestrians start squeezing through a jam while on a pedestrian crossing when using model 'striping' (non-positive values disable squeezing)"));
+    oc.addDescription("pedestrian.striping.jamtime.crossing", "Persons", TL("Time in seconds after which pedestrians start squeezing through a jam while on a pedestrian crossing when using model 'striping' (non-positive values disable squeezing)"));
     oc.doRegister("pedestrian.striping.jamtime.narrow", new Option_String("1", "TIME"));
-    oc.addDescription("pedestrian.striping.jamtime.narrow", "Processing", TL("Time in seconds after which pedestrians start squeezing through a jam while on a narrow lane when using model 'striping'"));
+    oc.addDescription("pedestrian.striping.jamtime.narrow", "Persons", TL("Time in seconds after which pedestrians start squeezing through a jam while on a narrow lane when using model 'striping'"));
 
     oc.doRegister("pedestrian.striping.jamfactor", new Option_Float(0.25));
-    oc.addDescription("pedestrian.striping.jamfactor", "Processing", TL("Factor for reducing speed of pedestrian in jammed state"));
+    oc.addDescription("pedestrian.striping.jamfactor", "Persons", TL("Factor for reducing speed of pedestrian in jammed state"));
 
     oc.doRegister("pedestrian.striping.reserve-oncoming", new Option_Float(0.0));
-    oc.addDescription("pedestrian.striping.reserve-oncoming", "Processing", TL("Fraction of stripes to reserve for oncoming pedestrians"));
+    oc.addDescription("pedestrian.striping.reserve-oncoming", "Persons", TL("Fraction of stripes to reserve for oncoming pedestrians"));
 
     oc.doRegister("pedestrian.striping.reserve-oncoming.junctions", new Option_Float(0.34));
-    oc.addDescription("pedestrian.striping.reserve-oncoming.junctions", "Processing", TL("Fraction of stripes to reserve for oncoming pedestrians on crossings and walkingareas"));
+    oc.addDescription("pedestrian.striping.reserve-oncoming.junctions", "Persons", TL("Fraction of stripes to reserve for oncoming pedestrians on crossings and walkingareas"));
 
     oc.doRegister("pedestrian.striping.reserve-oncoming.max", new Option_Float(1.28));
-    oc.addDescription("pedestrian.striping.reserve-oncoming.max", "Processing", TL("Maximum width in m to reserve for oncoming pedestrians"));
+    oc.addDescription("pedestrian.striping.reserve-oncoming.max", "Persons", TL("Maximum width in m to reserve for oncoming pedestrians"));
 
     oc.doRegister("pedestrian.striping.legacy-departposlat", new Option_Bool(false));
-    oc.addDescription("pedestrian.striping.legacy-departposlat", "Processing", TL("Interpret departPosLat for walks in legacy style"));
+    oc.addDescription("pedestrian.striping.legacy-departposlat", "Persons", TL("Interpret departPosLat for walks in legacy style"));
 
     oc.doRegister("pedestrian.striping.walkingarea-detail", new Option_Integer(4));
-    oc.addDescription("pedestrian.striping.walkingarea-detail", "Processing", TL("Generate INT intermediate points to smooth out lanes within the walkingarea"));
+    oc.addDescription("pedestrian.striping.walkingarea-detail", "Persons", TL("Generate INT intermediate points to smooth out lanes within the walkingarea"));
 
-#ifdef HAVE_JUPEDSIM
+#if defined(HAVE_JUPEDSIM_GRPC) || defined(HAVE_JUPEDSIM_LEGACY)
     oc.doRegister("pedestrian.jupedsim.step-length", new Option_String("0.01", "TIME"));
-    oc.addDescription("pedestrian.jupedsim.step-length", "Processing", TL("The update interval of the JuPedSim simulation (in seconds)"));
+    oc.addDescription("pedestrian.jupedsim.step-length", "Persons", TL("The update interval of the JuPedSim simulation (in seconds)"));
     oc.doRegister("pedestrian.jupedsim.exit-tolerance", new Option_Float(1.));
-    oc.addDescription("pedestrian.jupedsim.exit-tolerance", "Processing", TL("The distance to accept the JuPedSim arrival point (in meters)"));
-    oc.doRegister("pedestrian.jupedsim.model", new Option_String("CollisionFreeSpeed"));
-    oc.addDescription("pedestrian.jupedsim.model", "Processing", TL("The submodel to use in JuPedSim ('CollisionFreeSpeed', 'CollisionFreeSpeedV2', 'GeneralizedCentrifugalForce', 'SocialForce')"));
+    oc.addDescription("pedestrian.jupedsim.exit-tolerance", "Persons", TL("The distance to accept the JuPedSim arrival point (in meters)"));
+    oc.doRegister("pedestrian.jupedsim.model", new Option_String("CollisionFreeSpeedModel"));
+    oc.addDescription("pedestrian.jupedsim.model", "Persons", TL("The submodel to use in JuPedSim (default: 'CollisionFreeSpeedModel')"));
     oc.doRegister("pedestrian.jupedsim.strength-neighbor-repulsion", new Option_Float(8.));
-    oc.addDescription("pedestrian.jupedsim.strength-neighbor-repulsion", "Processing", TL("The neighbor repulsion strength of the JuPedSim model"));
+    oc.addDescription("pedestrian.jupedsim.strength-neighbor-repulsion", "Persons", TL("The neighbor repulsion strength of the JuPedSim model"));
     oc.doRegister("pedestrian.jupedsim.range-neighbor-repulsion", new Option_Float(.1));
-    oc.addDescription("pedestrian.jupedsim.range-neighbor-repulsion", "Processing", TL("The neighbor repulsion range of the JuPedSim model (in meters)"));
+    oc.addDescription("pedestrian.jupedsim.range-neighbor-repulsion", "Persons", TL("The neighbor repulsion range of the JuPedSim model (in meters)"));
     oc.doRegister("pedestrian.jupedsim.strength-geometry-repulsion", new Option_Float(5.));
-    oc.addDescription("pedestrian.jupedsim.strength-geometry-repulsion", "Processing", TL("The geometry repulsion strength of the JuPedSim model"));
+    oc.addDescription("pedestrian.jupedsim.strength-geometry-repulsion", "Persons", TL("The geometry repulsion strength of the JuPedSim model"));
     oc.doRegister("pedestrian.jupedsim.range-geometry-repulsion", new Option_Float(.02));
-    oc.addDescription("pedestrian.jupedsim.range-geometry-repulsion", "Processing", TL("The geometry repulsion range of the JuPedSim model (in meters)"));
+    oc.addDescription("pedestrian.jupedsim.range-geometry-repulsion", "Persons", TL("The geometry repulsion range of the JuPedSim model (in meters)"));
     oc.doRegister("pedestrian.jupedsim.wkt", new Option_FileName());
     oc.addDescription("pedestrian.jupedsim.wkt", "Output", TL("The filename to output the JuPedSim network as WKT"));
     oc.doRegister("pedestrian.jupedsim.wkt.geo", new Option_Bool(false));
     oc.addDescription("pedestrian.jupedsim.wkt.geo", "Output", TL("Whether to output JuPedSim network as WKT using geo-coordinates (lon/lat)"));
     oc.doRegister("pedestrian.jupedsim.py", new Option_FileName());
     oc.addDescription("pedestrian.jupedsim.py", "Output", TL("The filename to output the JuPedSim setup as Python script"));
+#ifdef HAVE_JUPEDSIM_GRPC
+    oc.doRegister("pedestrian.jupedsim.address", new Option_String(""));
+    oc.addDescription("pedestrian.jupedsim.address", "Persons", TL("The address to connect to the JuPedSim gRPC server"));
+#endif
 #endif
 
     oc.doRegister("ride.stop-tolerance", new Option_Float(10.));
-    oc.addDescription("ride.stop-tolerance", "Processing", TL("Tolerance to apply when matching pedestrian and vehicle positions on boarding at individual stops"));
+    oc.addDescription("ride.stop-tolerance", "Persons", TL("Tolerance to apply when matching pedestrian and vehicle positions on boarding at individual stops"));
 
     oc.doRegister("mapmatch.distance", new Option_Float(100));
     oc.addDescription("mapmatch.distance", "Processing", TL("Maximum distance when mapping input coordinates (fromXY etc.) to the road network"));
@@ -651,7 +673,7 @@ MSFrame::fillOptions() {
     // generic routing options
     oc.doRegister("routing-algorithm", new Option_String("dijkstra"));
     oc.addDescription("routing-algorithm", "Routing",
-                      "Select among routing algorithms ['dijkstra', 'astar', 'CH', 'CHWrapper']");
+                      "Select among routing algorithms ['dijkstra', 'astar', 'CH', 'CHWrapper', 'CCH']");
 
     oc.doRegister("weights.random-factor", new Option_Float(1.));
     oc.addDescription("weights.random-factor", "Routing", TL("Edge weights for routing are dynamically disturbed by a random factor drawn uniformly from [1,FLOAT)"));
@@ -684,29 +706,29 @@ MSFrame::fillOptions() {
     oc.addDescription("astar.landmark-distances", "Routing", TL("Initialize lookup table for astar ALT-variant from the given file"));
 
     oc.doRegister("persontrip.walkfactor", new Option_Float(double(0.75)));
-    oc.addDescription("persontrip.walkfactor", "Routing", TL("Use FLOAT as a factor on pedestrian maximum speed during intermodal routing"));
+    oc.addDescription("persontrip.walkfactor", "Persons", TL("Use FLOAT as a factor on pedestrian maximum speed during intermodal routing"));
 
     oc.doRegister("persontrip.walk-opposite-factor", new Option_Float(1.0));
-    oc.addDescription("persontrip.walk-opposite-factor", "Processing", TL("Use FLOAT as a factor on walking speed against vehicle traffic direction"));
+    oc.addDescription("persontrip.walk-opposite-factor", "Persons", TL("Use FLOAT as a factor on walking speed against vehicle traffic direction"));
 
     oc.doRegister("persontrip.transfer.car-walk", new Option_StringVector(StringVector({ "parkingAreas" })));
-    oc.addDescription("persontrip.transfer.car-walk", "Routing",
+    oc.addDescription("persontrip.transfer.car-walk", "Persons",
                       "Where are mode changes from car to walking allowed (possible values: 'parkingAreas', 'ptStops', 'allJunctions' and combinations)");
 
     oc.doRegister("persontrip.transfer.taxi-walk", new Option_StringVector());
-    oc.addDescription("persontrip.transfer.taxi-walk", "Routing", TL("Where taxis can drop off customers ('allJunctions, 'ptStops', 'parkingAreas')"));
+    oc.addDescription("persontrip.transfer.taxi-walk", "Persons", TL("Where taxis can drop off customers ('allJunctions, 'ptStops', 'parkingAreas')"));
 
     oc.doRegister("persontrip.transfer.walk-taxi", new Option_StringVector());
-    oc.addDescription("persontrip.transfer.walk-taxi", "Routing", TL("Where taxis can pick up customers ('allJunctions, 'ptStops', 'parkingAreas')"));
+    oc.addDescription("persontrip.transfer.walk-taxi", "Persons", TL("Where taxis can pick up customers ('allJunctions, 'ptStops', 'parkingAreas')"));
 
     oc.doRegister("persontrip.default.group", new Option_String());
-    oc.addDescription("persontrip.default.group", "Routing", TL("When set, trips between the same origin and destination will share a taxi by default"));
+    oc.addDescription("persontrip.default.group", "Persons", TL("When set, trips between the same origin and destination will share a taxi by default"));
 
     oc.doRegister("persontrip.taxi.waiting-time", new Option_String("300", "TIME"));
-    oc.addDescription("persontrip.taxi.waiting-time", "Routing", TL("Estimated time for taxi pickup"));
+    oc.addDescription("persontrip.taxi.waiting-time", "Persons", TL("Estimated time for taxi pickup"));
 
     oc.doRegister("persontrip.ride-public-line", new Option_Bool(false));
-    oc.addDescription("persontrip.ride-public-line", "Routing", TL("Only use the intended public transport line rather than any alternative line that stops at the destination"));
+    oc.addDescription("persontrip.ride-public-line", "Persons", TL("Only use the intended public transport line rather than any alternative line that stops at the destination"));
 
     oc.doRegister("railway.max-train-length", new Option_Float(1000.0));
     oc.addDescription("railway.max-train-length", "Routing", TL("Use FLOAT as a maximum train length when initializing the railway router"));
@@ -723,7 +745,7 @@ MSFrame::fillOptions() {
     oc.addDescription("phemlight-path", "Emissions", TL("Determines where to load PHEMlight definitions from"));
 
     oc.doRegister("phemlight-year", new Option_Integer(0));
-    oc.addDescription("phemlight-year", "Emissions", TL("Enable fleet age modelling with the given reference year in PHEMlight5"));
+    oc.addDescription("phemlight-year", "Emissions", TL("Enable fleet age modeling with the given reference year in PHEMlight5"));
 
     oc.doRegister("phemlight-temperature", new Option_Float(INVALID_DOUBLE));
     oc.addDescription("phemlight-temperature", "Emissions", TL("Set ambient temperature to correct NOx emissions in PHEMlight5"));
@@ -756,6 +778,8 @@ MSFrame::fillOptions() {
     oc.addOptionSubTopic("Mesoscopic");
     oc.doRegister("mesosim", new Option_Bool(false));
     oc.addDescription("mesosim", "Mesoscopic", TL("Enables mesoscopic simulation"));
+    oc.doRegister("meso-ltm", new Option_Bool(false));
+    oc.addDescription("meso-ltm", "Mesoscopic", TL("Enables the meso-LTM (LIFT) model"));
     oc.doRegister("meso-edgelength", new Option_Float(98.0f));
     oc.addDescription("meso-edgelength", "Mesoscopic", TL("Length of an edge segment in mesoscopic simulation"));
     oc.doRegister("meso-tauff", new Option_String("1.13", "TIME"));
@@ -773,6 +797,8 @@ MSFrame::fillOptions() {
     oc.addDescription("meso-multi-queue", "Mesoscopic", TL("Enable multiple queues at edge ends"));
     oc.doRegister("meso-lane-queue", new Option_Bool(false));
     oc.addDescription("meso-lane-queue", "Mesoscopic", TL("Enable separate queues for every lane"));
+    oc.doRegister("meso-lookahead", new Option_Float(0));
+    oc.addDescription("meso-lookahead", "Mesoscopic", TL("Choose lane queues by the route of the vehicle at all turns up to FLOAT m ahead"));
     oc.doRegister("meso-ignore-lanes-by-vclass", new Option_StringVector(StringVector({ "pedestrian", "bicycle" })));
     oc.addDescription("meso-ignore-lanes-by-vclass", "Mesoscopic", TL("Do not build queues (or reduce capacity) for lanes allowing only the given vclasses"));
     oc.addSynonyme("meso-ignore-lanes-by-vclass", "meso.ignore-lanes.by-vclass");
@@ -798,7 +824,7 @@ MSFrame::fillOptions() {
     oc.addDescription("meso-interpolate-pos", "Mesoscopic", TL("Enable mesoscopic position interpolation"));
 
     // add rand options
-    RandHelper::insertRandOptions(oc);
+    SystemFrame::insertRandOptions(oc);
     oc.doRegister("thread-rngs", new Option_Integer(64));
     oc.addDescription("thread-rngs", "Random Number",
                       "Number of pre-allocated random number generators to ensure repeatable multi-threaded simulations (should be at least the number of threads for repeatable simulations).");
@@ -807,7 +833,7 @@ MSFrame::fillOptions() {
     // the reason that we include them in vanilla sumo as well is to make reusing config files easy
     oc.addOptionSubTopic("GUI Only");
     oc.doRegister("gui-settings-file", 'g', new Option_FileName());
-    oc.addDescription("gui-settings-file", "GUI Only", TL("Load visualisation settings from FILE"));
+    oc.addDescription("gui-settings-file", "GUI Only", TL("Load visualization settings from FILE"));
 
     oc.doRegister("quit-on-end", 'Q', new Option_Bool(false));
     oc.addDescription("quit-on-end", "GUI Only", TL("Quits the GUI when the simulation stops"));
@@ -877,43 +903,43 @@ MSFrame::fillOptions() {
 void
 MSFrame::buildStreams() {
     // standard outputs
-    if (OutputDevice::createDeviceByOption("netstate-dump", "netstate", "netstate_file.xsd")) {
+    if (OptionsCont::createDeviceByOption("netstate-dump", "netstate", "netstate_file.xsd")) {
         WRITE_WARNING(TL("Raw netstate dumps are deprecated. Use fcd-output instead."));
     }
-    OutputDevice::createDeviceByOption("summary-output", "summary", "summary_file.xsd");
-    OutputDevice::createDeviceByOption("person-summary-output", "personSummary", "person_summary_file.xsd");
-    OutputDevice::createDeviceByOption("tripinfo-output", "tripinfos", "tripinfo_file.xsd");
+    OptionsCont::createDeviceByOption("summary-output", "summary", "summary_file.xsd");
+    OptionsCont::createDeviceByOption("person-summary-output", "personSummary", "person_summary_file.xsd");
+    OptionsCont::createDeviceByOption("tripinfo-output", "tripinfos", "tripinfo_file.xsd");
 
     //extended
-    OutputDevice::createDeviceByOption("fcd-output", "fcd-export", "fcd_file.xsd");
-    OutputDevice::createDeviceByOption("person-fcd-output", "fcd-export", "fcd_file.xsd");
-    OutputDevice::createDeviceByOption("emission-output", "emission-export", "emission_file.xsd");
-    OutputDevice::createDeviceByOption("battery-output", "battery-export", "battery_file.xsd");
+    OptionsCont::createDeviceByOption("fcd-output", "fcd-export", "fcd_file.xsd");
+    OptionsCont::createDeviceByOption("person-fcd-output", "fcd-export", "fcd_file.xsd");
+    OptionsCont::createDeviceByOption("emission-output", "emission-export", "emission_file.xsd");
+    OptionsCont::createDeviceByOption("battery-output", "battery-export", "battery_file.xsd");
     if (OptionsCont::getOptions().getBool("elechybrid-output.aggregated")) {
         // RICE_TODO: Add path to elechybrid-output.aggregated xsd file
-        OutputDevice::createDeviceByOption("elechybrid-output", "elecHybrid-export-aggregated", "\" recuperationEnabled=\"" + toString(MSGlobals::gOverheadWireRecuperation));
+        OptionsCont::createDeviceByOption("elechybrid-output", "elecHybrid-export-aggregated", "\" recuperationEnabled=\"" + toString(MSGlobals::gOverheadWireRecuperation));
     }
-    //OutputDevice::createDeviceByOption("elecHybrid-output", "elecHybrid-export");
-    OutputDevice::createDeviceByOption("chargingstations-output", "chargingstations-export");
-    OutputDevice::createDeviceByOption("overheadwiresegments-output", "overheadWireSegments-export");
-    OutputDevice::createDeviceByOption("substations-output", "substations-export");
-    OutputDevice::createDeviceByOption("full-output", "full-export", "full_file.xsd");
-    OutputDevice::createDeviceByOption("queue-output", "queue-export", "queue_file.xsd", 3);
-    OutputDevice::createDeviceByOption("amitran-output", "trajectories", "amitran/trajectories.xsd\" timeStepSize=\"" + toString(STEPS2MS(DELTA_T)));
+    //OptionsCont::createDeviceByOption("elecHybrid-output", "elecHybrid-export");
+    OptionsCont::createDeviceByOption("chargingstations-output", "chargingstations-export");
+    OptionsCont::createDeviceByOption("overheadwiresegments-output", "overheadWireSegments-export");
+    OptionsCont::createDeviceByOption("substations-output", "substations-export");
+    OptionsCont::createDeviceByOption("full-output", "full-export", "full_file.xsd");
+    OptionsCont::createDeviceByOption("queue-output", "queue-export", "queue_file.xsd", 3);
+    OptionsCont::createDeviceByOption("amitran-output", "trajectories", "amitran/trajectories.xsd\" timeStepSize=\"" + toString(STEPS2MS(DELTA_T)));
 
-    //OutputDevice::createDeviceByOption("vtk-output", "vtk-export");
-    OutputDevice::createDeviceByOption("link-output", "link-output");
-    OutputDevice::createDeviceByOption("railsignal-block-output", "railsignal-block-output");
-    OutputDevice::createDeviceByOption("railsignal-vehicle-output", "railsignal-vehicle-output");
-    OutputDevice::createDeviceByOption("bt-output", "bt-output");
-    OutputDevice::createDeviceByOption("lanechange-output", "lanechanges");
-    OutputDevice::createDeviceByOption("stop-output", "stops", "stopinfo_file.xsd");
-    OutputDevice::createDeviceByOption("collision-output", "collisions", "collision_file.xsd");
-    OutputDevice::createDeviceByOption("statistic-output", "statistics", "statistic_file.xsd");
-    OutputDevice::createDeviceByOption("deadlock-output", "additional", "additional_file.xsd");
+    //OptionsCont::createDeviceByOption("vtk-output", "vtk-export");
+    OptionsCont::createDeviceByOption("link-output", "link-output");
+    OptionsCont::createDeviceByOption("railsignal-block-output", "railsignal-block-output");
+    OptionsCont::createDeviceByOption("railsignal-vehicle-output", "railsignal-vehicle-output");
+    OptionsCont::createDeviceByOption("bt-output", "bt-output");
+    OptionsCont::createDeviceByOption("lanechange-output", "lanechanges");
+    OptionsCont::createDeviceByOption("stop-output", "stops", "stopinfo_file.xsd");
+    OptionsCont::createDeviceByOption("collision-output", "collisions", "collision_file.xsd");
+    OptionsCont::createDeviceByOption("statistic-output", "statistics", "statistic_file.xsd");
+    OptionsCont::createDeviceByOption("deadlock-output", "additional", "additional_file.xsd");
 
 #ifdef _DEBUG
-    OutputDevice::createDeviceByOption("movereminder-output", "movereminder-output");
+    OptionsCont::createDeviceByOption("movereminder-output", "movereminder-output");
 #endif
 
     MSDevice_Vehroutes::init();
@@ -925,6 +951,14 @@ bool
 MSFrame::checkOptions() {
     OptionsCont& oc = OptionsCont::getOptions();
     bool ok = true;
+    if (oc.getBool("ignore.routeelements")) {
+        oc.resetWritable("route-files");
+        oc.resetDefault("route-files");
+    }
+    if (oc.getBool("ignore.additionalelements")) {
+        oc.resetWritable("additional-files");
+        oc.resetDefault("additional-files");
+    }
     if (!oc.isSet("net-file") && oc.isDefault("remote-port")) {
         WRITE_ERROR(TL("No network file (-n) specified."));
         ok = false;
@@ -955,12 +989,12 @@ MSFrame::checkOptions() {
         }
         oc.setDefault("meso-junction-control", "true");
     }
+    if (oc.getBool("meso-ltm") && oc.isDefault("mesosim")) {
+        oc.setDefault("mesosim", "true");
+    }
     if (oc.getBool("mesosim")) {
         if (oc.isDefault("pedestrian.model")) {
             oc.setDefault("pedestrian.model", "nonInteracting");
-        }
-        if (oc.isDefault("no-internal-links")) {
-            oc.setDefault("no-internal-links", "true");
         }
     }
     if (string2time(oc.getString("device.fcd.begin")) < 0) {
@@ -1139,15 +1173,6 @@ MSFrame::checkOptions() {
         oc.setDefault("junction-taz", "true");
     }
 
-#ifdef HAVE_JUPEDSIM
-    const std::string pedestrianJPSModel = oc.getString("pedestrian.jupedsim.model");
-    const std::vector<std::string> allowedPedestrianJPSModels = {"CollisionFreeSpeed", "CollisionFreeSpeedV2", "GeneralizedCentrifugalForce", "SocialForce"};
-    if (std::find(allowedPedestrianJPSModels.begin(), allowedPedestrianJPSModels.end(), pedestrianJPSModel) == allowedPedestrianJPSModels.end()) {
-        WRITE_ERRORF(TL("Invalid JuPedSim model '%'. Must be one of 'CollisionFreeSpeed', 'CollisionFreeSpeedV2', 'GeneralizedCentrifugalForce' or 'SocialForce'."), pedestrianJPSModel);
-        ok = false;
-    }
-#endif
-
     ok &= MSDevice::checkOptions(oc);
     ok &= SystemFrame::checkOptions(oc);
 
@@ -1231,6 +1256,7 @@ MSFrame::setMSGlobals(OptionsCont& oc) {
     MSGlobals::gTLSYellowMinDecel = oc.getFloat("tls.yellow.min-decel");
     MSGlobals::gUseStopEnded = oc.getBool("use-stop-ended");
     MSGlobals::gUseStopStarted = oc.getBool("use-stop-started");
+    MSGlobals::gSlopeCentered = oc.getBool("slope-centered");
 
     SVCPermissions defaultClasses = 0;
     for (const std::string& vClassName : oc.getStringVector("railsignal.default-classes")) {

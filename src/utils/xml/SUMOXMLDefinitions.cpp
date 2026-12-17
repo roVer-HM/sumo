@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <utils/common/MsgHandler.h>
 #include <utils/common/StringTokenizer.h>
 #include <utils/common/StringUtils.h>
 #include <utils/common/Translation.h>
@@ -122,6 +123,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::tags[] = {
     { "function",                               SUMO_TAG_FUNCTION },
     { "edgeControl",                            SUMO_TAG_EDGECONTROL },
     { "routingEngine",                          SUMO_TAG_ROUTINGENGINE },
+    { "cchMetric",                              SUMO_TAG_CCH_METRIC },
 
     { "edgeRelation",                           SUMO_TAG_EDGEREL },
     { "tazRelation",                            SUMO_TAG_TAZREL },
@@ -145,6 +147,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::tags[] = {
     { "stopLane",                               GNE_TAG_STOP_LANE },
     { "polygonType",                            SUMO_TAG_POLYTYPE },
     { "connection",                             SUMO_TAG_CONNECTION },
+    { "prohibitedConnection",                   SUMO_TAG_PROHIBITED_CONNECTION },
     { "conflict",                               SUMO_TAG_CONFLICT },
     { "prohibition",                            SUMO_TAG_PROHIBITION },
     { "split",                                  SUMO_TAG_SPLIT },
@@ -170,6 +173,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::tags[] = {
     { "railSignalConstraintTracker",            SUMO_TAG_RAILSIGNAL_CONSTRAINT_TRACKER },
     { "deadlock",                               SUMO_TAG_DEADLOCK },
     { "driveWay",                               SUMO_TAG_DRIVEWAY },
+    { "routePart",                              SUMO_TAG_ROUTEPART },
     { "subDriveWay",                            SUMO_TAG_SUBDRIVEWAY },
     { "link",                                   SUMO_TAG_LINK },
     { "approaching",                            SUMO_TAG_APPROACHING },
@@ -234,6 +238,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::tags[] = {
     { "carFollowing-ACC",                       SUMO_TAG_CF_ACC },
     { "carFollowing-CACC",                      SUMO_TAG_CF_CACC },
     { "carFollowing-CC",                        SUMO_TAG_CF_CC },
+    { "carFollowing-NaSch",                     SUMO_TAG_CF_NASCH },
     // Person
     { "person",                                 SUMO_TAG_PERSON },
     { "personTrip",                             SUMO_TAG_PERSONTRIP },
@@ -921,6 +926,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "resCoef_linear",                 SUMO_ATTR_RESISTANCE_COEFFICIENT_LINEAR },
     { "resCoef_quadratic",              SUMO_ATTR_RESISTANCE_COEFFICIENT_QUADRATIC },
     { "curveResistance",                SUMO_ATTR_CURVE_RESISTANCE },
+    { "curveIntegration",               SUMO_ATTR_CURVE_INTEGRATION },
     { "roeckl_sharp_radius",            SUMO_ATTR_ROECKL_SHARP_RADIUS },
     { "roeckl_numerator",               SUMO_ATTR_ROECKL_NUMERATOR },
     { "roeckl_numerator_sharp",         SUMO_ATTR_ROECKL_NUMERATOR_SHARP },
@@ -953,6 +959,8 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "lcCooperativeRoundabout",    SUMO_ATTR_LCA_COOPERATIVE_ROUNDABOUT },
     { "lcCooperativeSpeed",         SUMO_ATTR_LCA_COOPERATIVE_SPEED },
     { "lcCooperativeHelpTime",      SUMO_ATTR_LCA_COOPERATIVE_HELPTIME },
+    { "lcCooperativeHelpThreshold", SUMO_ATTR_LCA_COOPERATIVE_HELPTHRESHOLD },
+    { "lcCooperativeMinSpeed",      SUMO_ATTR_LCA_COOPERATIVE_MINSPEED },
     { "lcMaxSpeedLatStanding",      SUMO_ATTR_LCA_MAXSPEEDLATSTANDING },
     { "lcMaxSpeedLatFactor",        SUMO_ATTR_LCA_MAXSPEEDLATFACTOR },
     { "lcMaxDistLatStanding",       SUMO_ATTR_LCA_MAXDISTLATSTANDING },
@@ -1003,6 +1011,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "routes",                 SUMO_ATTR_ROUTES },
     { "vTypes",                 SUMO_ATTR_VTYPES },
     { "nextEdges",              SUMO_ATTR_NEXT_EDGES },
+    { "mesoTLS",                SUMO_ATTR_MESO_TLS },
     { "deterministic",          SUMO_ATTR_DETERMINISTIC },
 
     { "lanes",                  SUMO_ATTR_LANES },
@@ -1109,6 +1118,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "contPos",                SUMO_ATTR_CONTPOS },
     { "timeThreshold",          SUMO_ATTR_HALTING_TIME_THRESHOLD },
     { "speedThreshold",         SUMO_ATTR_HALTING_SPEED_THRESHOLD },
+    { "speedThresholdRelative", SUMO_ATTR_HALTING_SPEED_THRESHOLD_RELATIVE },
     { "jamThreshold",           SUMO_ATTR_JAM_DIST_THRESHOLD },
     { "show",                   SUMO_ATTR_SHOW_DETECTOR },
     // E3 detector
@@ -1123,7 +1133,6 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "startProg",              SUMO_ATTR_START_PROG },
     { "off",                    SUMO_ATTR_OFF },
     { "friendlyPos",            SUMO_ATTR_FRIENDLY_POS },
-    { "splitByType",            SUMO_ATTR_SPLIT_VTYPE },
     { "uncontrolled",           SUMO_ATTR_UNCONTROLLED },
     { "pass",                   SUMO_ATTR_PASS },
     { "busStop",                SUMO_ATTR_BUS_STOP },
@@ -1409,6 +1418,11 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "loaderTime",        SUMO_ATTR_LOADERTIME },
     { "entryPos",          SUMO_ATTR_ENTRYPOS },
     { "routeLength",       SUMO_ATTR_ROUTELENGTH },
+    { "headway",           SUMO_ATTR_HEADWAY },
+    { "cchEffort",         SUMO_ATTR_CCH_EFFORT },
+    { "cchPending",        SUMO_ATTR_CCH_PENDING },
+    { "arcs",              SUMO_ATTR_ARCS },
+    { "weights",           SUMO_ATTR_WEIGHTS },
     // @}
 
     //@name meso edge type attributes
@@ -1423,6 +1437,7 @@ SequentialStringBijection::Entry SUMOXMLDefinitions::attrs[] = {
     { "minorPenalty",      SUMO_ATTR_MESO_MINOR_PENALTY },
     { "overtaking",        SUMO_ATTR_MESO_OVERTAKING },
     { "edgeLength",        SUMO_ATTR_MESO_EDGELENGHT },
+    { "lookahead",         SUMO_ATTR_MESO_LOOKAHEAD },
     // @}
 
     // Other
@@ -1624,6 +1639,7 @@ StringBijection<SumoXMLTag>::Entry SUMOXMLDefinitions::carFollowModelValues[] = 
     { "ACC",         SUMO_TAG_CF_ACC },
     { "CACC",        SUMO_TAG_CF_CACC },
     { "W99",         SUMO_TAG_CF_W99 },
+    { "NaSch",       SUMO_TAG_CF_NASCH },
     { "Wiedemann",   SUMO_TAG_CF_WIEDEMANN } //< must be the last one
 };
 
@@ -1646,6 +1662,7 @@ StringBijection<LaneChangeAction>::Entry SUMOXMLDefinitions::laneChangeActionVal
     { "amBBS",       LCA_AMBACKBLOCKER_STANDING },
     { "MR",          LCA_MRIGHT },
     { "ML",          LCA_MLEFT },
+    { "Help",        LCA_CHANGE_TO_HELP },
     { "unknown",     LCA_UNKNOWN } //< must be the last one
 };
 
@@ -2000,6 +2017,32 @@ StringBijection<EdgeDataFileExtension> SUMOXMLDefinitions::EdgeDataFileExtension
 StringBijection<MeanDataFileExtension> SUMOXMLDefinitions::MeanDataFileExtensions(
     SUMOXMLDefinitions::meanDataFileExtensionsValues, MeanDataFileExtension::ALL, false);
 
+
+const SumoXMLAttrMask
+SUMOXMLDefinitions::parseWrittenAttributes(const std::vector<std::string>& attrList, const std::string& desc, const std::map<std::string, SumoXMLAttrMask>& special) {
+    SumoXMLAttrMask result;
+    for (std::string attrName : attrList) {
+        if (attrName == "all") {
+            result.set();
+        } else if (special.count(attrName) > 0) {
+            result |= special.find(attrName)->second;
+        } else {
+            if (Attrs.hasString(attrName)) {
+                int attrNr = Attrs.get(attrName);
+                if (attrNr < (int)result.size()) {
+                    result.set(attrNr);
+                } else {
+                    WRITE_ERRORF(TL("Attribute '%' is not supported for filtering written attributes in %."), attrName, desc);
+                }
+            } else {
+                WRITE_ERRORF(TL("Unknown attribute '%' to write in %."), attrName, desc);
+            }
+        }
+    }
+    return result;
+}
+
+
 std::string
 SUMOXMLDefinitions::getJunctionIDFromInternalEdge(const std::string internalEdge) {
     assert(internalEdge[0] == ':');
@@ -2015,112 +2058,6 @@ SUMOXMLDefinitions::getEdgeIDFromLane(const std::string laneID) {
 int
 SUMOXMLDefinitions::getIndexFromLane(const std::string laneID) {
     return StringUtils::toInt(laneID.substr(laneID.rfind('_') + 1));
-}
-
-
-bool
-SUMOXMLDefinitions::isValidNetID(const std::string& value) {
-    return (value.size() > 0) && value.find_first_of(" \t\n\r|\\'\";,<>&") == std::string::npos && value[0] != ':';
-}
-
-
-bool
-SUMOXMLDefinitions::isValidVehicleID(const std::string& value) {
-    return (value.size() > 0) && value.find_first_of(" \t\n\r|\\'\";,<>&") == std::string::npos;
-}
-
-
-bool
-SUMOXMLDefinitions::isValidTypeID(const std::string& value) {
-    return (value.size() > 0) && value.find_first_of(" \t\n\r|\\'\";,<>&") == std::string::npos;
-}
-
-bool
-SUMOXMLDefinitions::isValidAdditionalID(const std::string& value) {
-    return (value.size() > 0) && value.find_first_of(" \t\n\r|\\'\";,<>&") == std::string::npos;
-}
-
-bool
-SUMOXMLDefinitions::isValidDetectorID(const std::string& value) {
-    // special case: ' ' allowed
-    return (value.size() > 0) && value.find_first_of("\t\n\r|\\'\";,<>&") == std::string::npos;
-}
-
-bool
-SUMOXMLDefinitions::isValidAttribute(const std::string& value) {
-    return value.find_first_of("\t\n\r&|\\'\"<>") == std::string::npos;
-}
-
-
-bool
-SUMOXMLDefinitions::isValidFilename(const std::string& value) {
-    return (value.find_first_of("\t\n\r@$%^&|{}*'\";<>") == std::string::npos);
-}
-
-
-bool
-SUMOXMLDefinitions::isValidListOfNetIDs(const std::string& value) {
-    const std::vector<std::string>& typeIDs = StringTokenizer(value).getVector();
-    if (typeIDs.empty()) {
-        return false;
-    } else {
-        // check that gives IDs are valid
-        for (auto i : typeIDs) {
-            if (!SUMOXMLDefinitions::isValidNetID(i)) {
-                return false;
-            }
-        }
-        return true;
-    }
-}
-
-
-bool
-SUMOXMLDefinitions::isValidListOfTypeID(const std::string& value) {
-    return isValidListOfTypeID(StringTokenizer(value).getVector());
-}
-
-
-bool
-SUMOXMLDefinitions::isValidListOfTypeID(const std::vector<std::string>& typeIDs) {
-    if (typeIDs.empty()) {
-        return false;
-    } else {
-        // check that gives IDs are valid
-        for (const auto& typeID : typeIDs) {
-            if (!SUMOXMLDefinitions::isValidTypeID(typeID)) {
-                return false;
-            }
-        }
-        return true;
-    }
-}
-
-
-bool
-SUMOXMLDefinitions::isValidParameterKey(const std::string& value) {
-    // Generic parameters keys cannot be empty
-    if (value.empty()) {
-        return false;
-    } else {
-        return isValidAttribute(value);
-    }
-}
-
-
-std::string
-SUMOXMLDefinitions::makeValidID(const std::string& value) {
-    if (value.empty()) {
-        return "_";
-    }
-    std::string result(value);
-    if (result[0] == ':') {
-        result[0] = '_';
-    }
-    for (const char c : " \t\n\r|\\'\";,<>&") {
-        std::replace(result.begin(), result.end(), c, '_');
-    }
-    return result;
 }
 
 

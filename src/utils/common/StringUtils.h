@@ -26,6 +26,7 @@
 #include <chrono>
 #include <sstream>
 #include <iomanip>
+#include <vector>
 #include <utils/common/StdDefs.h>
 
 
@@ -92,6 +93,16 @@ public:
      */
     static std::string escapeShell(const std::string& orig);
 
+    /**
+     * @brief Adds quotes to strings containing the separator or the quote char and escapes the quote char with a backslash
+     *
+     * @param[in] orig The original string
+     * @param[in] separator the separator char
+     * @param[in] quote the quote char
+     * @return the string with the escaped sequences
+     */
+    static std::string escapeCSV(const std::string& orig, const char separator, const char quote = '"');
+
     /// @brief An empty string
     static std::string emptyString;
 
@@ -151,6 +162,12 @@ public:
     /// @return the default value if the data is empty
     static double toDoubleSecure(const std::string& sData, const double def);
 
+    /**@brief converts a string into a double value. Values in human-readable-time format (see string2time) are permitted and return seconds
+     * @throw an EmptyData - exception if the given string is empty
+     * @throw a NumberFormatException - exception when the string does not contain a double or time value
+     */
+    static double toDoubleAllowTime(const std::string& sData);
+
     /**@brief converts a string into the bool value described by it by calling the char-type converter
      * @return true if the sData is one of the following (case insensitive): '1', 'x', 'true', 'yes', 'on', 't'
      * @return false if the sData is one of the following (case insensitive): '0', '-', 'false', 'no', 'off', 'f'
@@ -186,6 +203,49 @@ public:
     /// @brief write with maximum precision if needed but remove trailing zeros
     static std::string adjustDecimalValue(double value, int precision);
 
+    /// @name Helper functions for ID-string validation and manipulation
+    /// @{
+
+    /// @brief whether the given string is a valid id for a network element
+    static bool isValidNetID(const std::string& value);
+
+    /// @brief whether the given string is a valid id for a vehicle or flow
+    static bool isValidVehicleID(const std::string& value);
+
+    /// @brief whether the given string is a valid id for an edge or vehicle type
+    static bool isValidTypeID(const std::string& value);
+
+    /// @brief whether the given string is a valid id for an additional object
+    static bool isValidAdditionalID(const std::string& value);
+
+    /// @brief whether the given string is a valid id for an detector
+    static bool isValidDetectorID(const std::string& value);
+
+    /// @brief whether the given string is a valid attribute for a certain key (for example, a name)
+    static bool isValidAttribute(const std::string& value);
+
+    /// @brief whether the given string is a valid attribute for a filename (for example, a name)
+    static bool isValidFilename(const std::string& value);
+
+    /// @brief whether the given string is a valid list of id for a network (empty aren't allowed)
+    static bool isValidListOfNetIDs(const std::string& value);
+
+    /// @brief whether the given string is a valid list of ids for an edge or vehicle type (empty aren't allowed)
+    static bool isValidListOfTypeID(const std::string& value);
+
+    /// @brief whether the given list of strings is a valid list of ids for an edge or vehicle type (empty aren't allowed)
+    static bool isValidListOfTypeID(const std::vector<std::string>& typeIDs);
+
+    /// @brief whether the given string is a valid key for a parameter
+    static bool isValidParameterKey(const std::string& value);
+
+    /// @brief transform the given string into a valid id for a network element (or any other id)
+    // Replaces all invalid characters for a netID by an underscore, this may violate uniqueness!
+    // Since the netID has the most restrictions, the resulting ID should be valid for the other use cases too
+    static std::string makeValidID(const std::string& value);
+
+    /// @}
+
     /// @brief adds a new formatted message
     // variadic function
     template<typename T, typename... Targs>
@@ -195,6 +255,11 @@ public:
         _format(format.c_str(), os, value, Fargs...);
         return os.str();
     }
+
+    /// @brief convert a string between UTF-8 and the local codepage (identity on non-Windows systems)
+    /// @param[in] str the string to convert
+    /// @param[in] toLocal whether to convert from UTF-8 to the local codepage (true) or the other way round (false)
+    static std::string transcodeLocal(const std::string& str, bool toLocal);
 
 private:
     static void _format(const char* format, std::ostringstream& os) {

@@ -42,8 +42,9 @@
 // ===========================================================================
 // static member initializations
 // ===========================================================================
-MSDevice_FCDReplay::FCDHandler* MSDevice_FCDReplay::myHandler = nullptr;
-SUMOSAXReader* MSDevice_FCDReplay::myParser = nullptr;
+std::vector<std::unique_ptr<MSDevice_FCDReplay::FCDHandler> > MSDevice_FCDReplay::myHandlers;
+std::vector<std::unique_ptr<SUMOSAXReader> > MSDevice_FCDReplay::myParsers;
+SumoXMLAttrMask MSDevice_FCDReplay::myUsedAttributes;
 
 
 // ===========================================================================
@@ -57,15 +58,18 @@ MSDevice_FCDReplay::insertOptions(OptionsCont& oc) {
     oc.addOptionSubTopic("FCD Replay Device");
     insertDefaultAssignmentOptions("fcd-replay", "FCD Replay Device", oc);
 
-    oc.doRegister("device.fcd-replay.file", new Option_FileName());
-    oc.addDescription("device.fcd-replay.file", "FCD Replay Device", TL("FCD file to read"));
+    oc.doRegister("device.fcd-replay.files", new Option_FileName());
+    oc.addSynonyme("device.fcd-replay.files", "device.fcd-replay.file");
+    oc.addDescription("device.fcd-replay.files", "FCD Replay Device", TL("FCD files to read"));
+    oc.doRegister("device.fcd-replay.consistency", new Option_StringVector(StringVector({ "all" })));
+    oc.addDescription("device.fcd-replay.consistency", "FCD Replay Device", TL("Values to use when replaying ('all' or any combination of 'x', 'y', 'edge', 'lane', 'speed', 'position', 'angle', 'type')"));
 }
 
 
 void
 MSDevice_FCDReplay::buildVehicleDevices(SUMOVehicle& v, std::vector<MSVehicleDevice*>& into) {
     OptionsCont& oc = OptionsCont::getOptions();
-    if (equippedByDefaultAssignmentOptions(oc, "fcd-replay", v, oc.isSet("device.fcd-replay.file"))) {
+    if (equippedByDefaultAssignmentOptions(oc, "fcd-replay", v, oc.isSet("device.fcd-replay.files"))) {
         MSDevice_FCDReplay* device = new MSDevice_FCDReplay(v, "fcdReplay_" + v.getID());
         into.push_back(device);
     }
@@ -74,15 +78,43 @@ MSDevice_FCDReplay::buildVehicleDevices(SUMOVehicle& v, std::vector<MSVehicleDev
 
 void
 MSDevice_FCDReplay::init() {
-    delete myHandler;
-    myHandler = nullptr;
     const OptionsCont& oc = OptionsCont::getOptions();
-    if (oc.isSet("device.fcd-replay.file")) {
-        const std::string& filename = oc.getString("device.fcd-replay.file");
-        myHandler = new MSDevice_FCDReplay::FCDHandler(filename);
-        myParser = XMLSubSys::getSAXReader(*myHandler);
-        if (!myParser->parseFirst(filename)) {
-            throw ProcessError(TLF("Can not read XML-file '%'.", filename));
+    myUsedAttributes.reset();
+    for (const std::string& attr : oc.getStringVector("device.fcd-replay.consistency")) {
+        if (attr == "x" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_X);
+        }
+        if (attr == "y" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_Y);
+        }
+        if (attr == "edge" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_EDGE);
+        }
+        if (attr == "lane" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_LANE);
+        }
+        if (attr == "speed" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_SPEED);
+        }
+        if (attr == "position" || attr == "pos" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_POSITION);
+        }
+        if (attr == "angle" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_ANGLE);
+        }
+        if (attr == "type" || attr == "all") {
+            myUsedAttributes.set(SUMO_ATTR_TYPE);
+        }
+    }
+    myParsers.clear();
+    myHandlers.clear();
+    if (oc.isSet("device.fcd-replay.files")) {
+        for (const std::string& filename : oc.getStringVector("device.fcd-replay.files")) {
+            myHandlers.push_back(std::unique_ptr<MSDevice_FCDReplay::FCDHandler>(new MSDevice_FCDReplay::FCDHandler(filename)));
+            myParsers.push_back(std::unique_ptr<SUMOSAXReader>(XMLSubSys::getSAXReader(*myHandlers.back())));
+            if (!myParsers.back()->parseFirst(filename)) {
+                throw ProcessError(TLF("Can not read XML-file '%'.", filename));
+            }
         }
         const SUMOTime inc = parseNext(SIMSTEP);
         MSNet::getInstance()->getBeginOfTimestepEvents()->addEvent(new MoveVehicles(), SIMSTEP + DELTA_T);
@@ -97,16 +129,23 @@ MSDevice_FCDReplay::init() {
 SUMOTime
 MSDevice_FCDReplay::parseNext(SUMOTime t) {
     SUMOTime inc = string2time(OptionsCont::getOptions().getString("route-steps"));
-    // make sure that we have always at least inc time steps buffered, so at time 200 we will parse 400 to 600
-    const SUMOTime start = myHandler->getTime();
-    while (myHandler->getTime() < t + 2 * inc) {
-        if (!myParser->parseNext()) {
-            inc = 0;
-            break;
+    bool haveData = false;
+    for (int i = 0; i < (int)myHandlers.size(); i++) {
+        if (myParsers[i] != nullptr) {
+            haveData = true;
+            // make sure that we have always at least inc time steps buffered, so at time 200 we will parse 400 to 600
+            const SUMOTime start = myHandlers[i]->getTime();
+            while (myHandlers[i]->getTime() < t + 2 * inc) {
+                if (!myParsers[i]->parseNext()) {
+                    myParsers[i] = nullptr;
+                    myHandlers[i]->setFinished();
+                    break;
+                }
+            }
+            myHandlers[i]->updateTrafficObjects(start);
         }
     }
-    myHandler->updateTrafficObjects(start);
-    return inc;
+    return haveData ? inc : 0;
 }
 
 
@@ -122,25 +161,34 @@ MSDevice_FCDReplay::~MSDevice_FCDReplay() {
 }
 
 
-void
+bool
 MSDevice_FCDReplay::move(SUMOTime currentTime) {
     if (myTrajectory == nullptr) {
-        auto it = myHandler->getTrajectories().find(myHolder.getID());
-        if (it == myHandler->getTrajectories().end()) {
-            return;
-        } else {
-            const Trajectory& t = it->second;
-            setTrajectory(&t);
+        for (auto& handler : myHandlers) {
+            auto it = handler->getTrajectories().find(myHolder.getID());
+            if (it != handler->getTrajectories().end()) {
+                setTrajectory(&it->second, handler.get(), false);
+                break;
+            }
         }
-    } else if (myTrajectoryIndex == (int)myTrajectory->size()) {
-        // removal happens via the usual MSVehicle::hasArrived mechanism
-        // TODO we may need to set an arrivalPos
-        return;
+        if (myTrajectory == nullptr) {
+            return false;
+        }
+    }
+    if (myTrajectoryIndex == (int)myTrajectory->size()) {
+        // The reader may still append samples to this trajectory.
+        return myReplayCreated && myTrajectorySource->isFinished();
     }
     MSVehicle* v = dynamic_cast<MSVehicle*>(&myHolder);
+    // Apply the latest position due at this simulation step when the recording
+    // has a finer time resolution than the replay.
+    while (myTrajectoryIndex + 1 < (int)myTrajectory->size()
+            && myTrajectory->at(myTrajectoryIndex + 1).time <= currentTime) {
+        myTrajectoryIndex++;
+    }
     const TrajectoryEntry& te = myTrajectory->at(myTrajectoryIndex);
     if (v == nullptr || te.time > currentTime) {
-        return;
+        return false;
     }
     if (te.edgeOrLane != "") {
         const std::string& edgeID = SUMOXMLDefinitions::getEdgeIDFromLane(te.edgeOrLane);
@@ -153,17 +201,22 @@ MSDevice_FCDReplay::move(SUMOTime currentTime) {
     libsumo::Vehicle::setSpeed(myHolder.getID(), te.speed);
     // libsumo::Vehicle::changeLane(myHolder.getID(), laneIdx, TS);
     myTrajectoryIndex++;
+    return false;
 }
 
 
 SUMOTime
 MSDevice_FCDReplay::MoveVehicles::execute(SUMOTime currentTime) {
     MSVehicleControl& c = MSNet::getInstance()->getVehicleControl();
+    std::vector<std::string> finished;
     for (MSVehicleControl::constVehIt i = c.loadedVehBegin(); i != c.loadedVehEnd(); ++i) {
         MSDevice_FCDReplay* device = static_cast<MSDevice_FCDReplay*>(i->second->getDevice(typeid(MSDevice_FCDReplay)));
-        if (device != nullptr && i->second->hasDeparted()) {
-            device->move(currentTime);
+        if (device != nullptr && i->second->hasDeparted() && device->move(currentTime)) {
+            finished.push_back(i->first);
         }
+    }
+    for (const std::string& id : finished) {
+        libsumo::Vehicle::remove(id, libsumo::REMOVE_ARRIVED);
     }
     return DELTA_T;
 }
@@ -188,17 +241,22 @@ MSDevice_FCDReplay::FCDHandler::myStartElement(int element, const SUMOSAXAttribu
             myPositions.clear();
             return;
         case SUMO_TAG_VEHICLE:
-        case SUMO_TAG_PERSON: {
+        case SUMO_TAG_PERSON:
             if (myTime >= SIMSTEP) {
                 const bool isPerson = element == SUMO_TAG_PERSON;
                 const std::string id = attrs.getString(SUMO_ATTR_ID);
-                const Position xy = Position(attrs.getOpt<double>(SUMO_ATTR_X, id.c_str(), ok, libsumo::INVALID_DOUBLE_VALUE),
-                                             attrs.getOpt<double>(SUMO_ATTR_Y, id.c_str(), ok, libsumo::INVALID_DOUBLE_VALUE));
-                const std::string type = attrs.getOpt<std::string>(SUMO_ATTR_TYPE, id.c_str(), ok, "");
-                const std::string edgeOrLane = attrs.getOpt<std::string>(isPerson ? SUMO_ATTR_EDGE : SUMO_ATTR_LANE, id.c_str(), ok, "");
-                const double speed = attrs.getOpt<double>(SUMO_ATTR_SPEED, id.c_str(), ok, libsumo::INVALID_DOUBLE_VALUE);
-                const double pos = attrs.getOpt<double>(SUMO_ATTR_POSITION, id.c_str(), ok, libsumo::INVALID_DOUBLE_VALUE);
-                const double angle = attrs.getOpt<double>(SUMO_ATTR_ANGLE, id.c_str(), ok, libsumo::INVALID_DOUBLE_VALUE);
+                auto getOptDouble = [&](const SumoXMLAttr attr) {
+                    return myUsedAttributes.test(attr) ? attrs.getOpt<double>(attr, id.c_str(), ok, libsumo::INVALID_DOUBLE_VALUE) : libsumo::INVALID_DOUBLE_VALUE;
+                };
+                const Position xy = Position(getOptDouble(SUMO_ATTR_X), getOptDouble(SUMO_ATTR_Y));
+                const std::string type = myUsedAttributes.test(SUMO_ATTR_TYPE) ? attrs.getOpt<std::string>(SUMO_ATTR_TYPE, id.c_str(), ok, "") : "";
+                std::string edgeOrLane;
+                if (myUsedAttributes.test(SUMO_ATTR_EDGE) || myUsedAttributes.test(SUMO_ATTR_LANE)) {
+                    edgeOrLane = attrs.getOpt<std::string>(isPerson ? SUMO_ATTR_EDGE : SUMO_ATTR_LANE, id.c_str(), ok, "");
+                }
+                const double speed = getOptDouble(SUMO_ATTR_SPEED);
+                const double pos = getOptDouble(SUMO_ATTR_POSITION);
+                const double angle = getOptDouble(SUMO_ATTR_ANGLE);
                 std::string vehicle = attrs.getOpt<std::string>(SUMO_ATTR_VEHICLE, id.c_str(), ok, "");
                 if (isPerson) {
                     if (vehicle == "") {
@@ -209,6 +267,10 @@ MSDevice_FCDReplay::FCDHandler::myStartElement(int element, const SUMOSAXAttribu
                     }
                 } else {
                     myPositions[xy] = id;
+                }
+                if (!ok) {
+                    WRITE_WARNING("Invalid  FCD data.");
+                    return;
                 }
                 myTrajectories[id].push_back({myTime, xy, edgeOrLane, pos, speed, angle});
                 const MSEdge* edge = MSEdge::dictionary(isPerson ? edgeOrLane : SUMOXMLDefinitions::getEdgeIDFromLane(edgeOrLane));
@@ -241,7 +303,6 @@ MSDevice_FCDReplay::FCDHandler::myStartElement(int element, const SUMOSAXAttribu
                 }
             }
             return;
-        }
         default:
             break;
     }
@@ -398,7 +459,7 @@ MSDevice_FCDReplay::FCDHandler::updateTrafficObjects(const SUMOTime intervalStar
                     MSNet::getInstance()->getVehicleControl().deleteVehicle(vehicle, true);
                     continue;
                 }
-                device->setTrajectory(&t);
+                device->setTrajectory(&t, this, true);
 
                 // repair the route, cannot do this on parsing because a vehicle is needed
                 ConstMSEdgeVector checkedRoute = checkRoute(routeEdges, vehicle);
@@ -417,10 +478,10 @@ MSDevice_FCDReplay::FCDHandler::updateTrafficObjects(const SUMOTime intervalStar
                 // TODO optimize: no need to regenerate the whole plan
                 MSTransportable::MSTransportablePlan* plan = makePlan(person->getParameter(), routeEdges, std::get<4>(desc.second), t);
                 const int stageIndex = person->getNumRemainingStages() - 1;
-                MSStage* const final = person->getNextStage(stageIndex);
+                const MSStage* const finalStage = person->getNextStage(stageIndex);
                 bool append = false;
                 for (MSStage* const stage : *plan) {
-                    if (stage->getStageType() == final->getStageType() && stage->getFromEdge() == final->getFromEdge()) {
+                    if (stage->getStageType() == finalStage->getStageType() && stage->getFromEdge() == finalStage->getFromEdge()) {
                         // TODO: circular plans?
                         append = true;
                     }

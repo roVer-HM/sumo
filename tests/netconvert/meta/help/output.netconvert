@@ -1,4 +1,4 @@
-Eclipse SUMO netconvert v1_26_0+0915-c030b39bdd3
+Eclipse SUMO netconvert v1_28_0+0490-0028982655c
  Copyright (C) 2001-2026 German Aerospace Center (DLR) and others; https://sumo.dlr.de
 Network importer / builder for the microscopic, multi-modal traffic simulation
  SUMO.
@@ -64,7 +64,7 @@ Output Options:
                                         'csv', 'parquet')
   --output.column-header STR           How to derive column headers from
                                         attribute names ('none', 'tag', 'auto',
-                                        'plain')
+                                        'plain', 'full')
   --output.column-separator STR        Separator in CSV output
   -H, --human-readable-time            Write time values as hour:minute:second
                                         or day:hour:minute:second rather than
@@ -94,6 +94,7 @@ Output Options:
                                         write
   --dlr-navteq.precision INT           The network coordinates are written with
                                         the specified level of output precision
+  --dlr-navteq.plain                   Write extra attributes into plain output
   --output.street-names                Street names will be included in the
                                         output (if available)
   --output.original-names              Writes original names, if given, as
@@ -247,6 +248,18 @@ Processing Options:
                                         FLOAT
   --edges.join-tram-dist FLOAT         Joins tram edges into road lanes with
                                         similar geometry (within FLOAT distance)
+  --tls.actuated.jam-threshold FLOAT   Sets default jam-threshold parameter for
+                                        all actuation detectors
+  --tls.actuated.show-detectors        Sets default show-detectors parameter
+                                        for all actuation detectors
+  --tls.actuated.passing-time FLOAT    Sets default passing-time parameter for
+                                        all actuation detectors
+  --tls.actuated.detector-gap FLOAT    Sets default detector-gap parameter for
+                                        all actuation detectors
+  --tls.actuated.detector-length FLOAT  Sets default detector-length parameter
+                                        for all actuation detectors
+  --tls.actuated.inactive-threshold FLOAT  Sets default inactive-threshold
+                                        parameter for all actuation detectors
 
 Building Defaults Options:
   -L, --default.lanenumber INT         The default number of lanes in an edge
@@ -424,6 +437,8 @@ Edge Removal Options:
   --keep-edges.by-type STR[]           Only keep edges where type is in STR[]
   --keep-edges.components INT          Only keep the INT largest weakly
                                         connected components
+  --keep-edges.components.keep-ptstops  Keep rail/waterway components that
+                                        contain public transport stops
   --remove-edges.by-type STR[]         Remove edges where type is in STR[]
   --remove-edges.isolated              Removes isolated edges
   --keep-lanes.min-width FLOAT         Only keep lanes with width in meters >
@@ -650,8 +665,10 @@ Formats Options:
                                         all)
   --osm.speedlimit-none FLOAT          The speed limit to be set when there is
                                         no actual speed limit in reality
-  --osm.annotate-defaults              Whether edges shoulds carry information
+  --osm.annotate-defaults              Whether edges should carry information
                                         on the usage of typemap defaults
+  --osm.etcs-moving-block              Whether ETCS2 track sections should
+                                        default to moving-block mode
   --matsim.keep-length                 The edge lengths given in the
                                         MATSim-file will be kept
   --matsim.lanes-from-capacity         The lane number will be computed from
@@ -693,7 +710,7 @@ Formats Options:
   --visum.recompute-lane-number        Computes the number of lanes from the
                                         edges' capacities
   --visum.verbose-warnings             Prints all warnings, some of which are
-                                        due to VISUM misbehaviour
+                                        due to VISUM misbehavior
   --visum.lanes-from-capacity.norm FLOAT  The factor for flow to no. lanes
                                         conversion
   --opendrive.import-all-lanes         Imports all lane types

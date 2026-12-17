@@ -37,8 +37,8 @@
 // ===========================================================================
 
 FXDEFMAP(GNEConnectorFrame::ConnectionModifications) ConnectionModificationsMap[] = {
-    FXMAPFUNC(SEL_COMMAND,  MID_CANCEL,     GNEConnectorFrame::ConnectionModifications::onCmdCancelModifications),
-    FXMAPFUNC(SEL_COMMAND,  MID_OK,         GNEConnectorFrame::ConnectionModifications::onCmdSaveModifications),
+    FXMAPFUNC(SEL_COMMAND,  MID_CANCEL, GNEConnectorFrame::ConnectionModifications::onCmdCancelModifications),
+    FXMAPFUNC(SEL_COMMAND,  MID_OK,     GNEConnectorFrame::ConnectionModifications::onCmdSaveModifications),
 };
 
 FXDEFMAP(GNEConnectorFrame::ConnectionOperations) ConnectionOperationsMap[] = {
@@ -50,9 +50,16 @@ FXDEFMAP(GNEConnectorFrame::ConnectionOperations) ConnectionOperationsMap[] = {
     FXMAPFUNC(SEL_COMMAND,  MID_GNE_CONNECTORFRAME_SELECTPASS,          GNEConnectorFrame::ConnectionOperations::onCmdSelectPass),
 };
 
+FXDEFMAP(GNEConnectorFrame::ConnectionVisualization) ConnectionVisualizationMap[] = {
+    FXMAPFUNC(SEL_COMMAND,  MID_GNE_CONNECTORFRAME_VISIBLEININSPECTMODE,    GNEConnectorFrame::ConnectionVisualization::onCmdToggleVisibleInInspectMode),
+    FXMAPFUNC(SEL_COMMAND,  MID_GNE_CONNECTORFRAME_INSPECTCONNECTIONS,      GNEConnectorFrame::ConnectionVisualization::onCmdToggleInspectConnections),
+    FXMAPFUNC(SEL_COMMAND,  MID_GNE_CONNECTORFRAME_HIDEOTHERSOURCES,        GNEConnectorFrame::ConnectionVisualization::onCmdToggleHideOtherSources),
+};
+
 // Object implementation
-FXIMPLEMENT(GNEConnectorFrame::ConnectionModifications, GNEGroupBoxModule, ConnectionModificationsMap, ARRAYNUMBER(ConnectionModificationsMap))
-FXIMPLEMENT(GNEConnectorFrame::ConnectionOperations,    GNEGroupBoxModule, ConnectionOperationsMap,    ARRAYNUMBER(ConnectionOperationsMap))
+FXIMPLEMENT(GNEConnectorFrame::ConnectionModifications, GNEGroupBoxModule, ConnectionModificationsMap,  ARRAYNUMBER(ConnectionModificationsMap))
+FXIMPLEMENT(GNEConnectorFrame::ConnectionOperations,    GNEGroupBoxModule, ConnectionOperationsMap,     ARRAYNUMBER(ConnectionOperationsMap))
+FXIMPLEMENT(GNEConnectorFrame::ConnectionVisualization, GNEGroupBoxModule, ConnectionVisualizationMap,  ARRAYNUMBER(ConnectionVisualizationMap))
 
 
 // ===========================================================================
@@ -310,6 +317,76 @@ GNEConnectorFrame::ConnectionOperations::onCmdResetSelectedConnections(FXObject*
 }
 
 // ---------------------------------------------------------------------------
+// GNEConnectorFrame::ConnectionVisualization - methods
+// ---------------------------------------------------------------------------
+
+GNEConnectorFrame::ConnectionVisualization::ConnectionVisualization(GNEConnectorFrame* connectorFrameParent) :
+    GNEGroupBoxModule(connectorFrameParent, TL("Visualization")),
+    myConnectorFrameParent(connectorFrameParent) {
+
+    // Create checkbox for show in inspect mode
+    myToggleVisibleInInspectMode = new FXCheckButton(getCollapsableFrame(), TL("Show in inspect mode"), this, MID_GNE_CONNECTORFRAME_VISIBLEININSPECTMODE, GUIDesignCheckButton);
+
+    // Create checkbox for toggle hide other sources
+    myToggleHideOtherSources = new FXCheckButton(getCollapsableFrame(), TL("Hide other sources"), this, MID_GNE_CONNECTORFRAME_HIDEOTHERSOURCES, GUIDesignCheckButton);
+    myToggleHideOtherSources->setCheck(FALSE);
+
+    // Create checkbox for toggle inspect connections buttons
+    myToggleInspectConnectionsCheckbutton = new FXCheckButton(getCollapsableFrame(), TL("Inspect connections"), this, MID_GNE_CONNECTORFRAME_INSPECTCONNECTIONS, GUIDesignCheckButton);
+}
+
+
+GNEConnectorFrame::ConnectionVisualization::~ConnectionVisualization() {}
+
+
+void
+GNEConnectorFrame::ConnectionVisualization::updateShowConnections() {
+    // mirror the value of show connections
+    if (myConnectorFrameParent->getViewNet()->getNetworkViewOptions().menuCheckShowConnections->amChecked()) {
+        myToggleVisibleInInspectMode->setCheck(TRUE, FALSE);
+    } else {
+        myToggleVisibleInInspectMode->setCheck(FALSE, FALSE);
+    }
+}
+
+
+bool
+GNEConnectorFrame::ConnectionVisualization::showConnections() const {
+    return myToggleVisibleInInspectMode->getCheck() == TRUE;
+}
+
+
+bool
+GNEConnectorFrame::ConnectionVisualization::showOnlyFromConnections() const {
+    return myToggleHideOtherSources->getCheck() == TRUE;
+}
+
+
+bool
+GNEConnectorFrame::ConnectionVisualization::inspectConnections() const {
+    return myToggleInspectConnectionsCheckbutton->getCheck() == TRUE;
+}
+
+
+long GNEConnectorFrame::ConnectionVisualization::onCmdToggleVisibleInInspectMode(FXObject* obj, FXSelector sel, void* ptr) {
+    return myConnectorFrameParent->getViewNet()->onCmdToggleShowConnections(obj, sel, ptr);
+}
+
+
+long
+GNEConnectorFrame::ConnectionVisualization::onCmdToggleHideOtherSources(FXObject*, FXSelector, void*) {
+    myConnectorFrameParent->getViewNet()->updateViewNet();
+    return 1;
+}
+
+
+long
+GNEConnectorFrame::ConnectionVisualization::onCmdToggleInspectConnections(FXObject*, FXSelector, void*) {
+    myConnectorFrameParent->getViewNet()->updateViewNet();
+    return 1;
+}
+
+// ---------------------------------------------------------------------------
 // GNEConnectorFrame::ConnectionSelection - methods
 // ---------------------------------------------------------------------------
 
@@ -369,7 +446,10 @@ GNEConnectorFrame::GNEConnectorFrame(GNEViewParent* viewParent, GNEViewNet* view
     // create connection modifications module
     myConnectionModifications = new ConnectionModifications(this);
 
-    // create connection operations module
+    // create connection visualization module
+    myConnectionVisualization = new ConnectionVisualization(this);
+
+    // create connection operation module
     myConnectionOperations = new ConnectionOperations(this);
 
     // create connection selection module
@@ -381,6 +461,13 @@ GNEConnectorFrame::GNEConnectorFrame(GNEViewParent* viewParent, GNEViewNet* view
 
 
 GNEConnectorFrame::~GNEConnectorFrame() {}
+
+
+void
+GNEConnectorFrame::show() {
+    myConnectionVisualization->updateShowConnections();
+    GNEFrame::show();
+}
 
 
 void
@@ -399,9 +486,21 @@ GNEConnectorFrame::handleLaneClick(const GNEViewNetHelper::ViewObjectsSelector& 
 }
 
 
+GNELane*
+GNEConnectorFrame::getCurrentEditedLane() const {
+    return myCurrentEditedLane;
+}
+
+
 GNEConnectorFrame::ConnectionModifications*
 GNEConnectorFrame::getConnectionModifications() const {
     return myConnectionModifications;
+}
+
+
+GNEConnectorFrame::ConnectionVisualization*
+GNEConnectorFrame::getConnectionVisualization() {
+    return myConnectionVisualization;
 }
 
 

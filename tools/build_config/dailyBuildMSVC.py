@@ -34,7 +34,6 @@ import sys
 
 import buildWindowsSUMOWheel
 import status
-import wix
 
 env = os.environ
 if "SUMO_HOME" not in env:
@@ -58,6 +57,7 @@ BINARIES = ("activitygen", "emissionsDrivingCycle", "emissionsMap",
             "netconvert", "netedit", "netgenerate",
             "od2trips", "polyconvert", "sumo", "sumo-gui",
             "TraCITestClient")
+MSVC_DEFAULT = "msvc18"
 
 
 def repositoryUpdate(options):
@@ -104,13 +104,12 @@ def runTests(options, env, gitrev, debugSuffix=""):
         status.log_subprocess([ttBin] + fullOpt, env)
         status.log_subprocess([ttBin, "-a", "sumo.gui"] + fullOpt, env)
     status.log_subprocess([ttBin, "-b", env["FILEPREFIX"], "-coll"], env)
-    shutil.copytree(env["SUMO_REPORT"], os.path.join(options.remoteDir, prefix + "report"), dirs_exist_ok=True)
     status.killall((debugSuffix,), BINARIES)
 
 
 def generateCMake(generator, platform, checkOptionalLibs, python):
     buildDir = os.path.join(SUMO_HOME, "build", "cmake-build-" + platform)
-    cmakeOpt = ["-DCOMPILE_DEFINITIONS=MSVC_TEST_SERVER",
+    cmakeOpt = ["-DCMAKE_CXX_FLAGS_INIT=/DMSVC_TEST_SERVER",
                 "-DCHECK_OPTIONAL_LIBS=%s" % checkOptionalLibs]
     if python:
         cmakeOpt += ["-DPYTHON_EXECUTABLE=%s" % python]
@@ -122,28 +121,45 @@ def generateCMake(generator, platform, checkOptionalLibs, python):
     return buildDir
 
 
+def copyResults(files, dirs, dest):
+    for f in files:
+        shutil.copy(f, dest)
+    for d in dirs:
+        shutil.copytree(d, os.path.join(dest, os.path.basename(d)), dirs_exist_ok=True)
+
+
 def main(options, platform="x64"):
-    env["FILEPREFIX"] = options.msvc_version + options.suffix + platform
+    env["FILEPREFIX"] = "msvc" + options.suffix
     prefix = os.path.join(options.rootDir, env["FILEPREFIX"])
     makeLog = prefix + "Release.log"
     makeAllLog = prefix + "Debug.log"
     testLog = prefix + "Test.log"
-    testDebugLog = prefix + "DebugTest.log"
+    testDebugLog = prefix + "DTest.log"
     statusLog = prefix + "status.log"
     log_handler = status.set_rotating_log(makeLog)
 
     status.killall(("", "D"), BINARIES)
     status.printLog("Running %s build using python %s." % (options.msvc_version, sys.version))
     gitrev = repositoryUpdate(options)
-    generator = "Visual Studio " + ("12 2013" if options.msvc_version == "msvc12" else "16 2019")
+    generator = "Visual Studio " + ("16 2019" if options.msvc_version == "msvc16" else "18 2026")
     buildDir = generateCMake(generator, platform, options.suffix == "extra", options.python)
     ret = status.log_subprocess(["cmake", "--build", ".", "--config", "Release"], cwd=buildDir)
     status.log_subprocess(["cmake", "--build", ".", "--config", "Release", "--target", "lisum"], cwd=buildDir)
     status.log_subprocess(["cmake", "--build", ".", "--config", "Release", "--target", "userdoc", "examples"],
                           cwd=buildDir)
+    # For the "extra" flavour we ship the GPL license instead of the default EPL one and
+    # pull in the (optional) cadyts jar before invoking install/package targets.
+    if options.suffix == "extra":
+        shutil.copy(os.path.join(SUMO_HOME, "build_config", "wix", "gpl-2.0.txt"),
+                    os.path.join(SUMO_HOME, "LICENSE"))
+        if os.path.exists(os.path.join(options.remoteDir, "cadyts.jar")):
+            shutil.copy(os.path.join(options.remoteDir, "cadyts.jar"), os.path.join(SUMO_HOME, "bin"))
+        cpack_license_rtf = os.path.join(SUMO_HOME, "build_config", "wix", "gpl-2.0.rtf")
+    else:
+        cpack_license_rtf = os.path.join(SUMO_HOME, "build_config", "wix", "License.rtf")
     status.log_subprocess(["cmake", "--install", "."], cwd=buildDir)
     plat = platform.lower().replace("x", "win")
-    if options.msvc_version != "msvc16":
+    if options.msvc_version != MSVC_DEFAULT:
         plat += options.msvc_version
     for d in glob.glob(os.path.join(buildDir, "sumo-*")):
         if os.path.isdir(d):
@@ -152,35 +168,22 @@ def main(options, platform="x64"):
     binaryZip = os.path.join(buildDir, "sumo-%s%s-%s" % (plat, options.suffix, installBase[5:]))
     if ret == 0:
         try:
-            for f in (glob.glob(os.path.join(SUMO_HOME, "*.md")) +
-                      [os.path.join(SUMO_HOME, n) for n in ("AUTHORS", "ChangeLog", "CITATION.cff", "LICENSE")]):
-                shutil.copy(f, installDir)
-            if options.suffix == "extra":
-                shutil.copy(os.path.join(SUMO_HOME, "build_config", "wix", "gpl-2.0.txt"),
-                            os.path.join(installDir, "LICENSE"))
-                if os.path.exists(os.path.join(options.remoteDir, "cadyts.jar")):
-                    shutil.copy(os.path.join(options.remoteDir, "cadyts.jar"), os.path.join(SUMO_HOME, "bin"))
-            for f in glob.glob(os.path.join(SUMO_HOME, "bin", "*.jar")):
-                shutil.copy(f, os.path.join(installDir, "bin"))
-            for f in glob.glob(os.path.join(SUMO_HOME, "bin", "*-sources.zip")):
-                shutil.unpack_archive(f, os.path.join(installDir, "include"))
-            shutil.copytree(os.path.join(SUMO_HOME, "docs"), os.path.join(installDir, "docs"),
-                            ignore=shutil.ignore_patterns('web'))
+            # The libsumo / libtraci python folders are still required for the standard
+            # cmake --install layout but should not be shipped in the binary packages.
             for lib in ("libsumo", "libtraci"):
                 shutil.rmtree(os.path.join(installDir, "tools", lib), ignore_errors=True)
-            shutil.copy(os.path.join(buildDir, "src", "version.h"), os.path.join(installDir, "include"))
-            status.printLog("Creating sumo.zip.")
-            shutil.make_archive(binaryZip, 'zip', buildDir, installBase)
-            shutil.copy(binaryZip + ".zip", options.remoteDir)
-            status.printLog("Creating sumo.msi.")
-            if options.suffix == "extra":
-                wix.buildMSI(binaryZip + ".zip", binaryZip + ".msi",
-                             license_path=os.path.join(SUMO_HOME, "build_config", "wix", "gpl-2.0.rtf"))
-            else:
-                wix.buildMSI(binaryZip + ".zip", binaryZip + ".msi")
-            shutil.copy(binaryZip + ".msi", options.remoteDir)
+            status.printLog("Creating sumo.zip and sumo.msi via CPack.")
+            cpack_cmd = ["cpack", "-G", "WIX;ZIP", "-C", "Release", "-B", "C:/temp",
+                         "-D", "CPACK_PACKAGE_FILE_NAME=" + os.path.basename(binaryZip),
+                         "-D", "CPACK_RESOURCE_FILE_LICENSE=" + cpack_license_rtf]
+            status.log_subprocess(cpack_cmd, cwd=buildDir)
+            for ext in (".zip", ".msi"):
+                produced = "C:/temp/" + os.path.basename(binaryZip) + ext
+                if os.path.exists(produced):
+                    shutil.copy(produced, options.remoteDir)
+                    os.rename(produced, binaryZip + ext)
         except Exception as ziperr:
-            status.printLog("Warning: Could not zip to %s.zip (%s)!" % (binaryZip, ziperr))
+            status.printLog("Warning: Could not create installer for %s (%s)!" % (binaryZip, ziperr))
 
     gameZip = os.path.join(buildDir, "sumo-game-%s%s-%s.zip" % (plat, options.suffix, installBase[5:]))
     status.printLog("Creating sumo-game.zip.")
@@ -218,16 +221,15 @@ def main(options, platform="x64"):
     runTests(options, env, gitrev)
     with open(statusLog, 'w') as log:
         status.printStatus(makeLog, makeAllLog, env["SMTP_SERVER"], log, testLog=testLog)
-    for f in (makeLog, makeAllLog, statusLog, testLog):
-        shutil.copy(f, options.remoteDir)
+    copyResults((makeLog, makeAllLog, statusLog, testLog),
+                [env["SUMO_REPORT"]] if options.tests else [], options.remoteDir)
     if not options.x64only:
         debug_handler = status.set_rotating_log(testDebugLog, log_handler)
         status.printLog("Running debug tests.")
         runTests(options, env, gitrev, "D")
         with open(prefix + "Dstatus.log", 'w') as log:
             status.printStatus(makeAllLog, testDebugLog, env["SMTP_SERVER"], log, testLog=testDebugLog)
-        for f in (testDebugLog, log.name):
-            shutil.copy(f, options.remoteDir)
+        copyResults((testDebugLog, log.name), [env["SUMO_REPORT"]] if options.tests else [], options.remoteDir)
 
 
 if __name__ == "__main__":
@@ -242,8 +244,8 @@ if __name__ == "__main__":
     optParser.add_option("-x", "--x64only", action="store_true",
                          default=False, help="skip debug build")
     optParser.add_option("-p", "--python", help="path to python interpreter to use")
-    optParser.add_option("--msvc-version", default="msvc16",
-                         help="Visual Studio version to use (either msvc12 or msvc16)")
+    optParser.add_option("--msvc-version", default=MSVC_DEFAULT,
+                         help="Visual Studio version to use (either msvc16 or msvc18)")
     optParser.add_option("-u", "--repositories", default="git",
                          help="repositories to update")
     main(optParser.parse_args())

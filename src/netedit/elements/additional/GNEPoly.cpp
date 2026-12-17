@@ -19,6 +19,8 @@
 // GUIPolygon and NLHandler)
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementShape.h>
 #include <netedit/frames/common/GNEMoveFrame.h>
@@ -39,17 +41,22 @@
 // method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEPoly::GNEPoly(SumoXMLTag tag, GNENet* net) :
-    TesselatedPolygon("", "", RGBColor::BLACK, {}, false, false, 0, 0, 0, "", "", Parameterised::Map()),
-                  GNEAdditional(net, tag),
+    TesselatedPolygon("", "", RGBColor::BLACK, {}, false, false,  DEFAULT_LINEWIDTH, DEFAULT_LAYER,
+DEFAULT_ANGLE, DEFAULT_IMG_FILE, DEFAULT_NAME, DEFAULT_HEIGHT, DEFAULT_PARAMETERS),
+               GNEAdditional(net, tag),
 myMoveElementShape(new GNEMoveElementShape(this)) {
 }
 
 
 GNEPoly::GNEPoly(const std::string& id, GNENet* net, FileBucket* fileBucket, const std::string& type, const PositionVector& shape,
-                 bool geo, bool fill, double lineWidth, const RGBColor& color, double layer, double angle, const std::string& imgFile,
-                 const std::string& name, const Parameterised::Map& parameters) :
-    TesselatedPolygon(id, type, color, shape, geo, fill, lineWidth, layer, angle, imgFile, "", parameters),
+                 const bool geo, const bool fill, const double lineWidth, const RGBColor& color, const double layer, const double angle,
+                 const std::string& imgFile, const std::string& name, const double height, const Parameterised::Map& parameters) :
+    TesselatedPolygon(id, type, color, shape, geo, fill, lineWidth, layer, angle, imgFile, "", height, parameters),
     GNEAdditional(id, net, SUMO_TAG_POLY, fileBucket, name),
     myMoveElementShape(new GNEMoveElementShape(this, myShape, false)),
     myClosedShape(shape.isClosed()) {
@@ -76,9 +83,9 @@ GNEPoly::GNEPoly(const std::string& id, GNENet* net, FileBucket* fileBucket, con
 
 
 GNEPoly::GNEPoly(SumoXMLTag tag, const std::string& id, GNENet* net, FileBucket* fileBucket, const PositionVector& shape,
-                 bool geo, const std::string& name, const Parameterised::Map& parameters) :
-    TesselatedPolygon(id, getJuPedSimType(tag), getJuPedSimColor(tag), shape, geo, getJuPedSimFill(tag), 1,
-                      getJuPedSimLayer(tag), 0, "", "", parameters),
+                 const bool geo, const std::string& name, const Parameterised::Map& parameters) :
+    TesselatedPolygon(id, getJuPedSimType(tag), getJuPedSimColor(tag), shape, geo, getJuPedSimFill(tag), DEFAULT_LINEWIDTH,
+                      getJuPedSimLayer(tag), DEFAULT_ANGLE, DEFAULT_IMG_FILE, DEFAULT_NAME, DEFAULT_HEIGHT, parameters),
     GNEAdditional(id, net, tag, fileBucket, name),
     myMoveElementShape(new GNEMoveElementShape(this, myShape, (tag == GNE_TAG_JPS_WALKABLEAREA) || (tag == GNE_TAG_JPS_OBSTACLE))),
     myClosedShape(shape.isClosed()),
@@ -99,6 +106,9 @@ GNEPoly::GNEPoly(SumoXMLTag tag, const std::string& id, GNENet* net, FileBucket*
     // update geometry
     updateGeometry();
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEPoly::~GNEPoly() {
@@ -191,21 +201,25 @@ GNEPoly::writeAdditional(OutputDevice& device) const {
     }
     device.writeAttr(SUMO_ATTR_COLOR, getShapeColor());
     device.writeAttr(SUMO_ATTR_FILL,  getFill());
-    if (getLineWidth() != 1) {
+    if (getLineWidth() != DEFAULT_LINEWIDTH) {
         device.writeAttr(SUMO_ATTR_LINEWIDTH, getLineWidth());
+    }
+    if (getHeight() != DEFAULT_HEIGHT) {
+        device.writeAttr(SUMO_ATTR_HEIGHT, getHeight());
     }
     device.writeAttr(SUMO_ATTR_LAYER, getShapeLayer());
 
     device.setPrecision(gPrecisionGeo);
     device.writeAttr(SUMO_ATTR_SHAPE, shape);
     device.setPrecision();
-    if (getShapeNaviDegree() != Shape::DEFAULT_ANGLE) {
+    if (getShapeNaviDegree() != DEFAULT_ANGLE) {
         device.writeAttr(SUMO_ATTR_ANGLE, getShapeNaviDegree());
     }
-    if (getShapeImgFile() != Shape::DEFAULT_IMG_FILE) {
+    if (getShapeImgFile() != DEFAULT_IMG_FILE) {
         device.writeAttr(SUMO_ATTR_IMGFILE, getShapeImgFile());
     }
-    writeParams(device);
+
+    XMLHelpers::writeParams(device, *this);
     device.closeTag();
 }
 
@@ -261,7 +275,7 @@ GNEPoly::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
     // build common options
-    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected);
+    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork(), true);
     FXMenuCommand* simplifyShape = GUIDesigns::buildFXMenuCommand(ret, TL("Simplify Shape"), TL("Replace current shape with a rectangle"), nullptr, &parent, MID_GNE_POLYGON_SIMPLIFY_SHAPE);
     // disable simplify shape if polygon was already simplified
     if (mySimplifiedShape || myShape.size() <= 2) {
@@ -538,6 +552,7 @@ GNEPoly::getSumoBaseObject() const {
     polygonBaseObject->addStringAttribute(SUMO_ATTR_IMGFILE, getShapeImgFile());
     polygonBaseObject->addDoubleAttribute(SUMO_ATTR_ANGLE, getShapeNaviDegree());
     polygonBaseObject->addStringAttribute(SUMO_ATTR_NAME, myAdditionalName);
+    polygonBaseObject->addDoubleAttribute(SUMO_ATTR_HEIGHT, myHeight);
     return polygonBaseObject;
 }
 
@@ -579,6 +594,8 @@ GNEPoly::getAttribute(SumoXMLAttr key) const {
             return myAdditionalName;
         case GNE_ATTR_CLOSE_SHAPE:
             return toString(myClosedShape);
+        case SUMO_ATTR_HEIGHT:
+            return toString(myHeight);
         default:
             return getCommonAttribute(key);
     }
@@ -621,6 +638,7 @@ GNEPoly::setAttribute(SumoXMLAttr key, const std::string& value, GNEUndoList* un
         case SUMO_ATTR_ANGLE:
         case SUMO_ATTR_GEO:
         case SUMO_ATTR_NAME:
+        case SUMO_ATTR_HEIGHT:
         case GNE_ATTR_CLOSE_SHAPE:
             GNEChange_Attribute::changeAttribute(this, key, value, undoList);
             break;
@@ -670,7 +688,9 @@ GNEPoly::isValid(SumoXMLAttr key, const std::string& value) {
         case SUMO_ATTR_GEO:
             return canParse<bool>(value);
         case SUMO_ATTR_NAME:
-            return SUMOXMLDefinitions::isValidAttribute(value);
+            return StringUtils::isValidAttribute(value);
+        case SUMO_ATTR_HEIGHT:
+            return canParse<double>(value) && (parse<double>(value) >= 0);
         case GNE_ATTR_CLOSE_SHAPE:
             return canParse<bool>(value);
         default:
@@ -801,6 +821,9 @@ GNEPoly::setAttribute(SumoXMLAttr key, const std::string& value) {
         case SUMO_ATTR_NAME:
             myAdditionalName = value;
             break;
+        case SUMO_ATTR_HEIGHT:
+            myHeight = parse<double>(value);
+            break;
         case GNE_ATTR_CLOSE_SHAPE:
             myClosedShape = parse<bool>(value);
             if (!isTemplate()) {
@@ -874,6 +897,7 @@ GNEPoly::drawGeometryPoints(const GUIVisualizationSettings& s, const GUIVisualiz
         const double geometryPointSize = s.neteditSizeSettings.polygonGeometryPointRadius * (moveMode ? 1 : 0.5);
         // draw geometry points
         GUIGeometry::drawGeometryPoints(d, myAdditionalGeometry.getShape(), color, geometryPointSize, exaggeration,
+                                        myNet->getViewNet()->getNetworkViewOptions().showPolygonSymbols(),
                                         myNet->getViewNet()->getNetworkViewOptions().editingElevation());
         // draw dotted contours for geometry points if we're in move mode
         if (moveMode) {

@@ -19,6 +19,8 @@
 /****************************************************************************/
 #include <config.h>
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementLaneSingle.h>
 #include <netedit/GNENet.h>
@@ -31,6 +33,10 @@
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEEntryExitDetector::GNEEntryExitDetector(SumoXMLTag entryExitTag, GNENet* net) :
     GNEDetector(net, entryExitTag),
     myMoveElementLaneSingle(new GNEMoveElementLaneSingle(this, SUMO_ATTR_POSITION, myPosOverLane, myFriendlyPos,
@@ -50,6 +56,9 @@ GNEEntryExitDetector::GNEEntryExitDetector(SumoXMLTag entryExitTag, GNEAdditiona
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEEntryExitDetector::~GNEEntryExitDetector() {
@@ -73,7 +82,7 @@ GNEEntryExitDetector::writeAdditional(OutputDevice& device) const {
     // write common detector parameters
     writeDetectorValues(device);
     // write parameters
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     device.closeTag();
 }
 
@@ -265,7 +274,7 @@ GNEEntryExitDetector::drawEntryLogo(const GUIVisualizationSettings::Detail d,
         GLHelper::pushMatrix();
         // set color
         GLHelper::setColor(color);
-        // Traslate to center of detector
+        // Translate to center of detector
         glTranslated(myAdditionalGeometry.getShape().front().x(), myAdditionalGeometry.getShape().front().y(), getType() + 0.1);
         // rotate over lane
         GUIGeometry::rotateOverLane(myAdditionalGeometry.getShapeRotations().front());
@@ -302,7 +311,7 @@ GNEEntryExitDetector::drawE3Logo(const GUIVisualizationSettings::Detail d,
         GLHelper::pushMatrix();
         // set color
         GLHelper::setColor(color);
-        // Traslate to center of detector
+        // Translate to center of detector
         glTranslated(myAdditionalGeometry.getShape().front().x(), myAdditionalGeometry.getShape().front().y(), getType() + 0.1);
         // rotate over lane
         GUIGeometry::rotateOverLane(myAdditionalGeometry.getShapeRotations().front());

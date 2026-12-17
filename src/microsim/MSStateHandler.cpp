@@ -28,7 +28,7 @@
 #include <sstream>
 #include <utils/common/StringUtils.h>
 #include <utils/options/OptionsCont.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/xml/SUMOXMLDefinitions.h>
 #include <utils/xml/SUMOSAXReader.h>
 #include <utils/xml/XMLSubSys.h>
@@ -114,6 +114,7 @@ MSStateHandler::MSStateHandler(const std::string& file, const SUMOTime offset) :
     myCFMAttrs(nullptr),
     myLastParameterised(nullptr),
     myRemoved(0),
+    myMesoEventCounter(-1),
     myFlowIndex(-1),
     myConstrainedSignal(nullptr) {
     myAmLoadingState = true;
@@ -139,6 +140,9 @@ MSStateHandler::saveState(const std::string& file, SUMOTime step, bool usePrefix
     attrs[SUMO_ATTR_VERSION] = VERSION_STRING;
     attrs[SUMO_ATTR_TIME] = time2string(step);
     attrs[SUMO_ATTR_TYPE] = MSGlobals::gUseMesoSim ? "meso" : "micro";
+    if (MSGlobals::gUseMesoSim) {
+        attrs[SUMO_ATTR_COUNT] = toString(MELoop::getEventCounter());
+    }
     if (OptionsCont::getOptions().getBool("save-state.constraints")) {
         attrs[SUMO_ATTR_CONSTRAINTS] = "1";
     }
@@ -185,6 +189,7 @@ MSStateHandler::saveState(const std::string& file, SUMOTime step, bool usePrefix
         }
     }
     MSNet::getInstance()->getTLSControl().saveState(out);
+    MSNet::getInstance()->getDetectorControl().saveState(out);
     MSRoutingEngine::saveState(out);
     out.close();
     gPrecision = defaultPrecision;
@@ -210,6 +215,7 @@ MSStateHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
                 // init before loading any vehicles to ensure that driveways are built early
                 MSRailSignalControl::getInstance();
             }
+            myMesoEventCounter = attrs.getOpt<long long int>(SUMO_ATTR_COUNT, nullptr, ok, -1);
             break;
         }
         case SUMO_TAG_RNGSTATE: {
@@ -279,6 +285,12 @@ MSStateHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
         case SUMO_TAG_EDGE: {
 #ifdef HAVE_FOX
             MSRoutingEngine::loadState(attrs);
+#endif
+            break;
+        }
+        case SUMO_TAG_CCH_METRIC: {
+#ifdef HAVE_FOX
+            MSRoutingEngine::loadCCHMetric(attrs);
 #endif
             break;
         }
@@ -367,6 +379,9 @@ MSStateHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
                 const SUMOTime blockTime = StringUtils::toLong(attrs.getString(SUMO_ATTR_TIME));
                 const SUMOTime entryBlockTime = StringUtils::toLong(attrs.getString(SUMO_ATTR_BLOCKTIME));
                 mySegment->loadState(vehs, blockTime - myOffset, entryBlockTime - myOffset, myQueIndex);
+                if (attrs.hasAttribute(SUMO_ATTR_STATE)) {
+                    mySegment->loadQueueExtraState(myQueIndex, attrs.getString(SUMO_ATTR_STATE), myOffset);
+                }
                 myQueIndex++;
             } else {
                 myCurrentLane->loadState(vehs);
@@ -481,8 +496,16 @@ MSStateHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
             }
             // might not be set if the phase happens to match and there are multiple programs
             tl->loadState(tlc, myTime, phase, spentDuration, nextSwitch, timeInCycle, active);
-            if (attrs.hasAttribute(SUMO_ATTR_STATE)) {
-                tl->loadExtraState(attrs.get<std::string>(SUMO_ATTR_STATE, tlID.c_str(), ok));
+            break;
+        }
+        case SUMO_TAG_WAUT_SWITCH:
+            MSNet::getInstance()->getTLSControl().loadWAUTSwitch(attrs.getString(SUMO_ATTR_WAUT_ID), attrs.getString(SUMO_ATTR_JUNCTION_ID), attrs.getString(SUMO_ATTR_TO));
+            break;
+        case SUMO_TAG_INDUCTION_LOOP: {
+            MSDetectorFileOutput* const det = MSNet::getInstance()->getDetectorControl().getTypedDetectors(SUMO_TAG_INDUCTION_LOOP).get(attrs.getString(SUMO_ATTR_ID));
+            // the detector may belong to an output which is not loaded
+            if (det != nullptr) {
+                det->loadState(attrs, myOffset);
             }
             break;
         }
@@ -546,6 +569,9 @@ MSStateHandler::myEndElement(int element) {
                         microVeh->updateBestLanes();
                     }
                 }
+            }
+            if (MSGlobals::gUseMesoSim && myMesoEventCounter >= 0) {
+                MELoop::setEventCounter(myMesoEventCounter);
             }
             MSDevice_Taxi::finalizeLoadState();
             break;
@@ -628,6 +654,13 @@ MSStateHandler::closeVehicle() {
             auto it = remDict.find(attrID);
             if (it != remDict.end()) {
                 it->second->loadReminderState(v->getNumericalID(), time, pos);
+            } else {
+                // reminders of vehicle devices (e.g. tripinfo in meso)
+                for (MSVehicleDevice* const dev : v->getDevices()) {
+                    if (dev->getDescription() == attrID) {
+                        dev->loadReminderState(v->getNumericalID(), time, pos);
+                    }
+                }
             }
             delete myReminderAttrs.back();
             myReminderAttrs.pop_back();

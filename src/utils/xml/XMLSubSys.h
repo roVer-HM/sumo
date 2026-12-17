@@ -124,7 +124,7 @@ public:
      * Uses the reader built on init() which is stored in myReader to parse the given
      *  file.
      *
-     * All exceptions are catched and reported to the error-instance of the MsgHandler.
+     * All exceptions are caught and reported to the error-instance of the MsgHandler.
      *  Also, if the reader could not be built, this is reported.
      *
      * The method returns true if everything went ok. This means, that the reader could be
@@ -149,12 +149,6 @@ public:
      * @throw EmptyData if the given pointer is 0
      */
     static std::string transcode(const XMLCh* const data, int length = -1);
-
-    /// @brief convert a string from the local codepage to UTF-8
-    static std::string transcodeFromLocal(const std::string& localString);
-
-    /// @brief convert a string from UTF-8 to the local codepage
-    static std::string transcodeToLocal(const std::string& utf8String);
 
 
 private:
@@ -181,8 +175,5 @@ private:
 
     /// @brief Whether a warning about missing SUMO_HOME should be emitted
     static bool myNeedsValidationWarning;
-
-    /// @brief reusable transcoder for local <-> UTF-8 conversions
-    static XERCES_CPP_NAMESPACE::XMLLCPTranscoder* myLCPTranscoder;
 
 };

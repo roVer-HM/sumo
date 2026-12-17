@@ -440,7 +440,7 @@ public:
      * @param[in] allowCached Whether the cached value may be used
      * @return Information about the last vehicles
      */
-    const MSLeaderInfo getLastVehicleInformation(const MSVehicle* ego, double latOffset, double minPos = 0, bool allowCached = true) const;
+    const MSLeaderInfo getLastVehicleInformation(const MSVehicle* ego, double latOffset, double minPos = 0, bool allowCached = true, const MSVehicle* ignore = nullptr) const;
 
     /// @brief analogue to getLastVehicleInformation but in the upstream direction
     const MSLeaderInfo getFirstVehicleInformation(const MSVehicle* ego, double latOffset, bool onlyFrontOnLane, double maxPos = std::numeric_limits<double>::max(), bool allowCached = true) const;
@@ -591,7 +591,6 @@ public:
         return MIN2(vehMaxSpeed, myMaxSpeed * veh->getChosenSpeedFactor());
     }
 
-
     inline bool isSpeedModified() const {
         return mySpeedModified;
     }
@@ -603,6 +602,22 @@ public:
     inline double getSpeedLimit() const {
         return myMaxSpeed;
     }
+
+
+    inline double getSpeedLimit(SUMOVehicleClass svc) const {
+        if (myRestrictions != nullptr) {
+            std::map<SUMOVehicleClass, double>::const_iterator r = myRestrictions->find(svc);
+            if (r != myRestrictions->end()) {
+                if (mySpeedModified) {
+                    return MIN2(myMaxSpeed, r->second);
+                } else {
+                    return r->second;
+                }
+            }
+        }
+        return myMaxSpeed;
+    }
+
 
     /** @brief Returns the lane's friction coefficient
     * @return This lane's friction coefficient
@@ -692,7 +707,7 @@ public:
      *
      * This method goes through all vehicles calling their executeMove method
      * which causes vehicles to update their positions and speeds.
-     * Vehicles wich move to the next lane are stored in the targets lane buffer
+     * Vehicles which move to the next lane are stored in the targets lane buffer
      *
      * @return Returns true, if all vehicles left the lane.
      *
@@ -712,7 +727,7 @@ public:
     ///@}
 
 
-    /// @brief short-circut collision check if nothing changed since the last check
+    /// @brief short-circuit collision check if nothing changed since the last check
     inline bool needsCollisionCheck() const {
         return myNeedsCollisionCheck;
     }
@@ -928,6 +943,9 @@ public:
     void resetPermissions(long long transientID);
     bool hadPermissionChanges() const;
 
+    /** @brief Propagate a permission change of this lane to internal lanes that mirror it */
+    void updateInternalLanePermissions(SVCPermissions oldPermissions);
+
     /** @brief Sets the permissions for changing to the left neighbour lane
      * @param[in] permissions The new permissions
      */
@@ -1096,7 +1114,7 @@ public:
     /// @brief Returns all upcoming links within given range along the given (non-internal) continuation lanes measured from given position
     std::vector<const MSLink*> getUpcomingLinks(double pos, double range, const std::vector<MSLane*>& contLanes) const;
 
-    /** @brief get the most likely precedecessor lane (sorted using by_connections_to_sorter).
+    /** @brief get the most likely predecessor lane (sorted using by_connections_to_sorter).
      * The result is cached in myLogicalPredecessorLane
      */
     MSLane* getLogicalPredecessorLane() const;
@@ -1296,6 +1314,16 @@ public:
     MFXWorkerThread::Task* getLaneChangeTask(const SUMOTime time) {
         mySimulationTask.init(&MSLane::changeLanes, time);
         return &mySimulationTask;
+    }
+
+    MFXWorkerThread::Task* getJunctionApproachTask(const SUMOTime time) {
+        mySimulationTask.init(&MSLane::setJunctionApproachesTask, time);
+        return &mySimulationTask;
+    }
+
+    /// @brief setJunctionApproaches with the signature of a simulation task
+    void setJunctionApproachesTask(const SUMOTime /* t */) {
+        setJunctionApproaches();
     }
 #endif
 
@@ -1635,6 +1663,11 @@ protected:
     /// definition of the static dictionary type
     typedef std::map< std::string, MSLane* > DictType;
 
+#ifdef HAVE_FOX
+    /// @brief Mutex for access to the cached follower info value
+    mutable FXMutex myPartialOccupatorMutex;
+#endif
+
     /// Static dictionary to associate string-ids with objects.
     static DictType myDict;
 
@@ -1784,11 +1817,7 @@ private:
             myTime = time;
         }
         void run(MFXWorkerThread* /*context*/) {
-            try {
-                (myLane.*(myOperation))(myTime);
-            } catch (ProcessError& e) {
-                WRITE_ERROR(e.what());
-            }
+            (myLane.*(myOperation))(myTime);
         }
     private:
         Operation myOperation = nullptr;
@@ -1804,8 +1833,6 @@ private:
     mutable FXMutex myLeaderInfoMutex;
     /// @brief Mutex for access to the cached follower info value
     mutable FXMutex myFollowerInfoMutex;
-    /// @brief Mutex for access to the cached follower info value
-    mutable FXMutex myPartialOccupatorMutex;
 #endif
     std::vector<StopWatch<std::chrono::nanoseconds> > myStopWatch;
 

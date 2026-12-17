@@ -21,13 +21,15 @@
 // Exporter writing networks using XML (native input) format
 /****************************************************************************/
 #include <config.h>
+
 #include <algorithm>
 #include <utils/common/MsgHandler.h>
 #include <utils/common/ToString.h>
 #include <utils/common/StringUtils.h>
 #include <utils/options/OptionsCont.h>
-#include <utils/iodevices/OutputDevice.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/common/iodevices/OutputDevice.h>
+#include <utils/sysframe/GeoConvHelper.h>
+#include <utils/sysframe/XMLHelpers.h>
 #include <netbuild/NBEdge.h>
 #include <netbuild/NBEdgeCont.h>
 #include <netbuild/NBNode.h>
@@ -38,6 +40,7 @@
 #include <netbuild/NBParking.h>
 #include "NWFrame.h"
 #include "NWWriter_SUMO.h"
+#include "NWWriter_DlrNavteq.h"
 #include "NWWriter_XML.h"
 
 
@@ -87,13 +90,14 @@ NWWriter_XML::writeConfig(const OptionsCont& oc, const std::string& prefix, bool
         // do not write configuration for netgen
         return;
     }
+    const std::string ext = oc.getString("output.format");
     OptionsCont* tmp = oc.clone();
-    tmp->set("node-files", prefix + ".nod.xml");
-    tmp->set("edge-files", prefix + ".edg.xml");
-    tmp->set("connection-files", prefix + ".con.xml");
-    tmp->set("tllogic-files", prefix + ".tll.xml");
+    tmp->set("node-files", prefix + ".nod." + ext);
+    tmp->set("edge-files", prefix + ".edg." + ext);
+    tmp->set("connection-files", prefix + ".con." + ext);
+    tmp->set("tllogic-files", prefix + ".tll." + ext);
     if (haveTypes) {
-        tmp->set("type-files", prefix + ".typ.xml");
+        tmp->set("type-files", prefix + ".typ." + ext);
     }
     tmp->setDefault("sumo-net-file", "");
     tmp->setDefault("plain-output-prefix", "");
@@ -112,6 +116,7 @@ NWWriter_XML::writeConfig(const OptionsCont& oc, const std::string& prefix, bool
 
 void
 NWWriter_XML::writeNodes(const OptionsCont& oc, const std::string& prefix, NBNodeCont& nc) {
+    const std::string ext = oc.getString("output.format");
     const GeoConvHelper& gch = GeoConvHelper::getFinal();
     bool useGeo = oc.exists("proj.plain-geo") && oc.getBool("proj.plain-geo");
     if (useGeo && !gch.usingGeoProjection()) {
@@ -120,7 +125,7 @@ NWWriter_XML::writeNodes(const OptionsCont& oc, const std::string& prefix, NBNod
     }
     const bool geoAccuracy = useGeo || gch.usingInverseGeoProjection();
 
-    OutputDevice& device = OutputDevice::getDevice(prefix + ".nod.xml");
+    OutputDevice& device = OutputDevice::getDevice(prefix + ".nod." + ext);
     std::map<SumoXMLAttr, std::string> attrs;
     attrs[SUMO_ATTR_VERSION] = toString(NETWORK_VERSION);
     device.writeXMLHeader("nodes", "nodes_file.xsd", attrs);
@@ -150,54 +155,29 @@ NWWriter_XML::writeNodes(const OptionsCont& oc, const std::string& prefix, NBNod
         }
 
         device.writeAttr(SUMO_ATTR_TYPE, toString(n->getType()));
-        if (n->isTLControlled()) {
-            // set may contain multiple programs for the same id.
-            // make sure ids are unique and sorted
-            std::set<std::string> tlsIDs;
-            std::set<std::string> controlledInnerEdges;
-            std::string tlType = "";
-            for (NBTrafficLightDefinition* tl : n->getControllingTLS()) {
-                tlsIDs.insert(tl->getID());
-                std::vector<std::string> cie = tl->getControlledInnerEdges();
-                controlledInnerEdges.insert(cie.begin(), cie.end());
-                if (tl->getType() != tlsDefaultType) {
-                    tlType = toString(tl->getType());
-                }
-            }
-            std::vector<std::string> sortedIDs(tlsIDs.begin(), tlsIDs.end());
-            sort(sortedIDs.begin(), sortedIDs.end());
-            device.writeAttr(SUMO_ATTR_TLID, sortedIDs);
-            if (tlType != "") {
-                device.writeAttr(SUMO_ATTR_TLTYPE, tlType);
-            }
-            if (controlledInnerEdges.size() > 0) {
-                std::vector<std::string> sortedCIEs(controlledInnerEdges.begin(), controlledInnerEdges.end());
-                sort(sortedCIEs.begin(), sortedCIEs.end());
-                device.writeAttr(SUMO_ATTR_CONTROLLED_INNER, joinToString(sortedCIEs, " "));
+        // std::set is already sorted, so the output is stable
+        std::set<std::string> tlsIDs;
+        std::set<std::string> controlledInnerEdges;
+        std::string tlType = "";
+        for (NBTrafficLightDefinition* tl : n->getControllingTLS()) {
+            tlsIDs.insert(tl->getID());
+            std::vector<std::string> cie = tl->getControlledInnerEdges();
+            controlledInnerEdges.insert(cie.begin(), cie.end());
+            if (tl->getType() != tlsDefaultType) {
+                tlType = toString(tl->getType());
             }
         }
-        if (n->hasCustomShape()) {
-            writeShape(device, gch, n->getShape(), SUMO_ATTR_SHAPE, useGeo, geoAccuracy);
-        }
-        if (n->getRadius() != NBNode::UNSPECIFIED_RADIUS) {
-            device.writeAttr(SUMO_ATTR_RADIUS, n->getRadius());
-        }
-        if (!n->getKeepClear()) {
-            device.writeAttr<bool>(SUMO_ATTR_KEEP_CLEAR, n->getKeepClear());
-        }
-        if (n->getRightOfWay() != RightOfWay::DEFAULT) {
-            device.writeAttr<std::string>(SUMO_ATTR_RIGHT_OF_WAY, toString(n->getRightOfWay()));
-        }
-        if (n->getFringeType() != FringeType::DEFAULT) {
-            device.writeAttr<std::string>(SUMO_ATTR_FRINGE, toString(n->getFringeType()));
-        }
-        if (n->getRoundaboutType() != RoundaboutType::DEFAULT) {
-            device.writeAttr<std::string>(SUMO_ATTR_ROUNDABOUT, toString(n->getRoundaboutType()));
-        }
-        if (n->getName() != "") {
-            device.writeAttr<std::string>(SUMO_ATTR_NAME, StringUtils::escapeXML(n->getName()));
-        }
-        n->writeParams(device);
+        device.writeOptionalAttr(SUMO_ATTR_TLID, tlsIDs, tlsIDs.empty());
+        device.writeOptionalAttr(SUMO_ATTR_TLTYPE, tlType, tlType == "");
+        device.writeOptionalAttr(SUMO_ATTR_CONTROLLED_INNER, controlledInnerEdges, controlledInnerEdges.empty());
+        NWWriter_SUMO::writeShape(device, gch, n->getShape(), SUMO_ATTR_SHAPE, useGeo, geoAccuracy, n->hasCustomShape());
+        device.writeOptionalAttr(SUMO_ATTR_RADIUS, n->getRadius(), n->getRadius() == NBNode::UNSPECIFIED_RADIUS);
+        device.writeOptionalAttr<bool>(SUMO_ATTR_KEEP_CLEAR, n->getKeepClear(), n->getKeepClear());
+        device.writeOptionalAttr(SUMO_ATTR_RIGHT_OF_WAY, toString(n->getRightOfWay()), n->getRightOfWay() == RightOfWay::DEFAULT);
+        device.writeOptionalAttr(SUMO_ATTR_FRINGE, toString(n->getFringeType()), n->getFringeType() == FringeType::DEFAULT);
+        device.writeOptionalAttr(SUMO_ATTR_ROUNDABOUT, toString(n->getRoundaboutType()), n->getRoundaboutType() == RoundaboutType::DEFAULT);
+        device.writeOptionalAttr(SUMO_ATTR_NAME, StringUtils::escapeXML(n->getName()), n->getName() == "");
+        XMLHelpers::writeParams(device, *n);
         device.closeTag();
     }
     device.close();
@@ -206,7 +186,8 @@ NWWriter_XML::writeNodes(const OptionsCont& oc, const std::string& prefix, NBNod
 
 void
 NWWriter_XML::writeTypes(const std::string& prefix, NBEdgeCont& ec, NBTypeCont& tc) {
-    OutputDevice& device = OutputDevice::getDevice(prefix + ".typ.xml");
+    const std::string ext = OptionsCont::getOptions().getString("output.format");
+    OutputDevice& device = OutputDevice::getDevice(prefix + ".typ." + ext);
     std::map<SumoXMLAttr, std::string> attrs;
     attrs[SUMO_ATTR_VERSION] = toString(NETWORK_VERSION);
     device.writeXMLHeader(toString(SUMO_TAG_TYPES), "types_file.xsd", attrs);
@@ -218,15 +199,17 @@ NWWriter_XML::writeTypes(const std::string& prefix, NBEdgeCont& ec, NBTypeCont& 
 
 void
 NWWriter_XML::writeEdgesAndConnections(const OptionsCont& oc, const std::string& prefix, NBNodeCont& nc, NBEdgeCont& ec) {
+    const std::string ext = oc.getString("output.format");
     const GeoConvHelper& gch = GeoConvHelper::getFinal();
     bool useGeo = oc.exists("proj.plain-geo") && oc.getBool("proj.plain-geo");
     const bool geoAccuracy = useGeo || gch.usingInverseGeoProjection();
+    const bool dlrNavteq = oc.exists("dlr-navteq.plain") && oc.getBool("dlr-navteq.plain");
 
     std::map<SumoXMLAttr, std::string> attrs;
     attrs[SUMO_ATTR_VERSION] = toString(NETWORK_VERSION);
-    OutputDevice& edevice = OutputDevice::getDevice(prefix + ".edg.xml");
+    OutputDevice& edevice = OutputDevice::getDevice(prefix + ".edg." + ext);
     edevice.writeXMLHeader("edges", "edges_file.xsd", attrs);
-    OutputDevice& cdevice = OutputDevice::getDevice(prefix + ".con.xml");
+    OutputDevice& cdevice = OutputDevice::getDevice(prefix + ".con." + ext);
     cdevice.writeXMLHeader("connections", "connections_file.xsd", attrs);
     const bool writeNames = oc.getBool("output.street-names");
     const bool writeLanes = oc.getBool("plain-output.lanes");
@@ -243,103 +226,61 @@ NWWriter_XML::writeEdgesAndConnections(const OptionsCont& oc, const std::string&
         edevice.writeAttr(SUMO_ATTR_ID, e->getID());
         edevice.writeAttr(SUMO_ATTR_FROM, e->getFromNode()->getID());
         edevice.writeAttr(SUMO_ATTR_TO, e->getToNode()->getID());
-        if (writeNames && e->getStreetName() != "") {
-            edevice.writeAttr(SUMO_ATTR_NAME, StringUtils::escapeXML(e->getStreetName()));
-        }
+        edevice.writeOptionalAttr(SUMO_ATTR_NAME, StringUtils::escapeXML(e->getStreetName()), !writeNames || e->getStreetName() == "");
         edevice.writeAttr(SUMO_ATTR_PRIORITY, e->getPriority());
         // write the type if given
-        if (e->getTypeID() != "") {
-            edevice.writeAttr(SUMO_ATTR_TYPE, e->getTypeID());
-        }
-        if (e->getRoutingType() != "") {
-            edevice.writeAttr(SUMO_ATTR_ROUTINGTYPE, e->getRoutingType());
-        }
+        edevice.writeOptionalAttr(SUMO_ATTR_TYPE, e->getTypeID(), e->getTypeID() == "");
+        edevice.writeOptionalAttr(SUMO_ATTR_ROUTINGTYPE, e->getRoutingType(), e->getRoutingType() == "");
         edevice.writeAttr(SUMO_ATTR_NUMLANES, e->getNumLanes());
-        if (!e->hasLaneSpecificSpeed()) {
-            edevice.writeAttr(SUMO_ATTR_SPEED, e->getSpeed());
-        }
-        if (!e->hasLaneSpecificFriction()) {
-            if (e->getFriction() != NBEdge::UNSPECIFIED_FRICTION) {
-                edevice.writeAttr(SUMO_ATTR_FRICTION, e->getFriction());
-            }
-        }
+        edevice.writeOptionalAttr(SUMO_ATTR_SPEED, e->getSpeed(), e->hasLaneSpecificSpeed());
+        edevice.writeOptionalAttr(SUMO_ATTR_FRICTION, e->getFriction(), e->getFriction() == NBEdge::UNSPECIFIED_FRICTION || e->hasLaneSpecificFriction());
         // write non-default geometry
-        if (!e->hasDefaultGeometry()) {
-            writeShape(edevice, gch, e->getGeometry(), SUMO_ATTR_SHAPE, useGeo, geoAccuracy);
-        }
+        NWWriter_SUMO::writeShape(edevice, gch, e->getGeometry(), SUMO_ATTR_SHAPE, useGeo, geoAccuracy, !e->hasDefaultGeometry());
         // write the spread type if not default ("right")
-        if (e->getLaneSpreadFunction() != defaultSpread) {
-            edevice.writeAttr(SUMO_ATTR_SPREADTYPE, toString(e->getLaneSpreadFunction()));
-        }
+        edevice.writeOptionalAttr(SUMO_ATTR_SPREADTYPE, toString(e->getLaneSpreadFunction()), e->getLaneSpreadFunction() == defaultSpread);
         // write the length if it was specified
-        if (e->hasLoadedLength()) {
-            edevice.writeAttr(SUMO_ATTR_LENGTH, e->getLoadedLength());
-        }
+        edevice.writeOptionalAttr(SUMO_ATTR_LENGTH, e->getLoadedLength(), !e->hasLoadedLength());
         // some attributes can be set by edge default or per lane. Write as default if possible (efficiency)
-        if (e->getLaneWidth() != NBEdge::UNSPECIFIED_WIDTH && !e->hasLaneSpecificWidth()) {
-            edevice.writeAttr(SUMO_ATTR_WIDTH, e->getLaneWidth());
-        }
-        if (e->getEndOffset() != NBEdge::UNSPECIFIED_OFFSET && !e->hasLaneSpecificEndOffset()) {
-            edevice.writeAttr(SUMO_ATTR_ENDOFFSET, e->getEndOffset());
-        }
-        if (!e->hasLaneSpecificPermissions()) {
-            writePermissions(edevice, e->getPermissions(0));
-        }
+        edevice.writeOptionalAttr(SUMO_ATTR_WIDTH, e->getLaneWidth(), e->getLaneWidth() == NBEdge::UNSPECIFIED_WIDTH || e->hasLaneSpecificWidth());
+        edevice.writeOptionalAttr(SUMO_ATTR_ENDOFFSET, e->getEndOffset(), e->getEndOffset() == NBEdge::UNSPECIFIED_OFFSET || e->hasLaneSpecificEndOffset());
+        // SVC_UNSPECIFIED is here a shortcut for do not write
+        XMLHelpers::writePermissions(edevice, e->hasLaneSpecificPermissions() ? SVC_UNSPECIFIED : e->getPermissions(0));
         if (!e->hasLaneSpecificStopOffsets() && e->getEdgeStopOffset().isDefined()) {
             NWWriter_SUMO::writeStopOffsets(edevice, e->getEdgeStopOffset());
         }
-        if (e->getDistance() != 0) {
-            edevice.writeAttr(SUMO_ATTR_DISTANCE, e->getDistance());
-        }
-        if (e->getBidiEdge() != 0) {
-            edevice.writeAttr(SUMO_ATTR_BIDI, e->getBidiEdge()->getID());
+        edevice.writeOptionalAttr(SUMO_ATTR_DISTANCE, e->getDistance(), e->getDistance() == 0);
+        edevice.writeOptionalAttr(SUMO_ATTR_BIDI, e->getBidiEdge() == nullptr ? "" : e->getBidiEdge()->getID(), e->getBidiEdge() == nullptr);
+        if (dlrNavteq) {
+            NWWriter_DlrNavteq::writeEdgeAttrs(edevice, e);
         }
         if (e->needsLaneSpecificOutput() || writeLanes) {
             int idx = 0;
             for (const NBEdge::Lane& lane : e->getLanes()) {
                 edevice.openTag(SUMO_TAG_LANE);
                 edevice.writeAttr(SUMO_ATTR_INDEX, idx++);
-                // write allowed lanes
-                if (e->hasLaneSpecificPermissions() || writeLanes) {
-                    writePermissions(edevice, lane.permissions);
-                }
-                writePreferences(edevice, lane.preferred);
-                // write other attributes
-                if (lane.width != NBEdge::UNSPECIFIED_WIDTH && (e->hasLaneSpecificWidth() || writeLanes)) {
-                    edevice.writeAttr(SUMO_ATTR_WIDTH, lane.width);
-                }
-                if (lane.endOffset != NBEdge::UNSPECIFIED_OFFSET && (e->hasLaneSpecificEndOffset() || writeLanes)) {
-                    edevice.writeAttr(SUMO_ATTR_ENDOFFSET, lane.endOffset);
-                }
-                if (e->hasLaneSpecificSpeed() || writeLanes) {
-                    edevice.writeAttr(SUMO_ATTR_SPEED, lane.speed);
-                }
-                if (lane.accelRamp) {
-                    edevice.writeAttr(SUMO_ATTR_ACCELERATION, lane.accelRamp);
-                }
-                if (lane.customShape.size() > 0 || writeLanes) {
-                    writeShape(edevice, gch, lane.customShape.size() > 0 ? lane.customShape : lane.shape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy);
-                }
-                if (lane.type != "") {
-                    edevice.writeAttr(SUMO_ATTR_TYPE, lane.type);
-                }
-                if (lane.changeLeft != SVCAll && lane.changeLeft != SVC_UNSPECIFIED && lane.changeLeft != SVC_IGNORING) {
-                    edevice.writeAttr(SUMO_ATTR_CHANGE_LEFT, getVehicleClassNames(lane.changeLeft));
-                }
-                if (lane.changeRight != SVCAll && lane.changeRight != SVC_UNSPECIFIED && lane.changeRight != SVC_IGNORING) {
-                    edevice.writeAttr(SUMO_ATTR_CHANGE_RIGHT, getVehicleClassNames(lane.changeRight));
-                }
+                XMLHelpers::writePermissions(edevice, e->hasLaneSpecificPermissions() || writeLanes ? lane.permissions : SVC_UNSPECIFIED);
+                XMLHelpers::writePreferences(edevice, lane.preferred);
+                edevice.writeOptionalAttr(SUMO_ATTR_WIDTH, lane.width, lane.width == NBEdge::UNSPECIFIED_WIDTH || !(e->hasLaneSpecificWidth() || writeLanes));
+                edevice.writeOptionalAttr(SUMO_ATTR_ENDOFFSET, lane.endOffset, lane.endOffset == NBEdge::UNSPECIFIED_OFFSET || !(e->hasLaneSpecificEndOffset() || writeLanes));
+                edevice.writeOptionalAttr(SUMO_ATTR_SPEED, lane.speed, !(e->hasLaneSpecificSpeed() || writeLanes));
+                edevice.writeOptionalAttr(SUMO_ATTR_ACCELERATION, lane.accelRamp, !lane.accelRamp);
+                NWWriter_SUMO::writeShape(edevice, gch, lane.customShape.size() > 0 ? lane.customShape : lane.shape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy, lane.customShape.size() > 0 || writeLanes);
+                edevice.writeOptionalAttr(SUMO_ATTR_TYPE, lane.type, lane.type == "");
+                const bool changeLeft = (lane.changeLeft != SVCAll && lane.changeLeft != SVC_UNSPECIFIED && lane.changeLeft != SVC_IGNORING);
+                edevice.writeOptionalAttr(SUMO_ATTR_CHANGE_LEFT, getVehicleClassNames(lane.changeLeft), !changeLeft);
+                const bool changeRight = (lane.changeRight != SVCAll && lane.changeRight != SVC_UNSPECIFIED && lane.changeRight != SVC_IGNORING);
+                edevice.writeOptionalAttr(SUMO_ATTR_CHANGE_RIGHT, getVehicleClassNames(lane.changeRight), !changeRight);
                 if (lane.oppositeID != "") {
                     edevice.openTag(SUMO_TAG_NEIGH);
                     edevice.writeAttr(SUMO_ATTR_LANE, lane.oppositeID);
                     edevice.closeTag();
                 }
-                lane.writeParams(edevice);
+                XMLHelpers::writeParams(edevice, lane);
                 NWWriter_SUMO::writeStopOffsets(edevice, lane.laneStopOffset);
                 edevice.closeTag();
             }
         }
-        e->writeParams(edevice);
+        XMLHelpers::writeParams(edevice, *e);
         edevice.closeTag();
         // write this edge's connections to the connections-files
         const std::vector<NBEdge::Connection> connections = e->getConnections();
@@ -356,19 +297,14 @@ NWWriter_XML::writeEdgesAndConnections(const OptionsCont& oc, const std::string&
                     cdevice.openTag(SUMO_TAG_CONNECTION);
                     cdevice.writeAttr(SUMO_ATTR_FROM, e->getID());
                     cdevice.closeTag();
-                    cdevice << "\n";
+                    cdevice.lf();
                 }
             }
         } else {
             for (NBEdge::Connection c : connections) {
-                if (useGeo) {
-                    for (Position& p : c.customShape) {
-                        gch.cartesian2geo(p);
-                    }
-                }
-                NWWriter_SUMO::writeConnection(cdevice, *e, c, false, NWWriter_SUMO::PLAIN, geoAccuracy);
+                NWWriter_SUMO::writeConnection(cdevice, *e, c, false, dlrNavteq ? NWWriter_SUMO::PLAIN_NAVTEQ : NWWriter_SUMO::PLAIN, useGeo, geoAccuracy);
             }
-            cdevice << "\n";
+            cdevice.lf();
         }
     }
     // write roundabout information to the edges-files
@@ -389,22 +325,12 @@ NWWriter_XML::writeEdgesAndConnections(const OptionsCont& oc, const std::string&
             cdevice.writeAttr(SUMO_ATTR_NODE, (*it_node).second->getID());
             cdevice.writeAttr(SUMO_ATTR_EDGES, c->edges);
             cdevice.writeAttr(SUMO_ATTR_PRIORITY, c->priority);
-            if (c->customWidth != NBEdge::UNSPECIFIED_WIDTH) {
-                cdevice.writeAttr(SUMO_ATTR_WIDTH, c->customWidth);
-            }
-            if (c->customTLIndex != -1) {
-                cdevice.writeAttr(SUMO_ATTR_TLLINKINDEX, c->customTLIndex);
-            }
-            if (c->customTLIndex2 != -1) {
-                cdevice.writeAttr(SUMO_ATTR_TLLINKINDEX2, c->customTLIndex2);
-            }
-            if (c->customShape.size() != 0) {
-                writeShape(cdevice, gch, c->customShape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy);
-            }
-            if (c->outlineShape.size() != 0) {
-                writeShape(cdevice, gch, c->outlineShape, SUMO_ATTR_OUTLINESHAPE, useGeo, geoAccuracy);
-            }
-            c->writeParams(cdevice);
+            cdevice.writeOptionalAttr(SUMO_ATTR_WIDTH, c->customWidth, c->customWidth == NBEdge::UNSPECIFIED_WIDTH);
+            cdevice.writeOptionalAttr(SUMO_ATTR_TLLINKINDEX, c->customTLIndex, c->customTLIndex == -1);
+            cdevice.writeOptionalAttr(SUMO_ATTR_TLLINKINDEX2, c->customTLIndex2, c->customTLIndex2 == -1);
+            NWWriter_SUMO::writeShape(cdevice, gch, c->customShape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy, c->customShape.size() != 0);
+            NWWriter_SUMO::writeShape(cdevice, gch, c->outlineShape, SUMO_ATTR_OUTLINESHAPE, useGeo, geoAccuracy, c->outlineShape.size() != 0);
+            XMLHelpers::writeParams(cdevice, *c);
             cdevice.closeTag();
         }
     }
@@ -414,28 +340,34 @@ NWWriter_XML::writeEdgesAndConnections(const OptionsCont& oc, const std::string&
             cdevice.openTag(SUMO_TAG_WALKINGAREA);
             cdevice.writeAttr(SUMO_ATTR_NODE, it_node->first);
             cdevice.writeAttr(SUMO_ATTR_EDGES, joinNamedToString(wacs.edges, " "));
-            if (wacs.shape.size() != 0) {
-                writeShape(cdevice, gch, wacs.shape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy);
-            }
-            if (wacs.width != NBEdge::UNSPECIFIED_WIDTH) {
-                cdevice.writeAttr(SUMO_ATTR_WIDTH, wacs.width);
-            }
+            NWWriter_SUMO::writeShape(cdevice, gch, wacs.shape, SUMO_ATTR_SHAPE, useGeo, geoAccuracy, wacs.shape.size() != 0);
+            cdevice.writeOptionalAttr(SUMO_ATTR_WIDTH, wacs.width, wacs.width == NBEdge::UNSPECIFIED_WIDTH);
             cdevice.closeTag();
         }
     }
 
     edevice.close();
     cdevice.close();
+
+    if (dlrNavteq) {
+        OutputDevice& cdevice2 = OutputDevice::getDevice(prefix + ".cpr." + ext);
+        cdevice2.writeXMLHeader("connections", "connections_file.xsd");
+        NWWriter_DlrNavteq::writeProhibitedManoeuvresAttrs(cdevice2, nc);
+        cdevice2.close();
+    }
 }
 
 
 void
 NWWriter_XML::writeTrafficLights(const std::string& prefix, NBTrafficLightLogicCont& tc, NBEdgeCont& ec) {
+    const std::string ext = OptionsCont::getOptions().getString("output.format");
     std::map<SumoXMLAttr, std::string> attrs;
     attrs[SUMO_ATTR_VERSION] = toString(NETWORK_VERSION);
-    OutputDevice& device = OutputDevice::getDevice(prefix + ".tll.xml");
+    OutputDevice& device = OutputDevice::getDevice(prefix + ".tll." + ext);
     device.writeXMLHeader("tlLogics", "tllogic_file.xsd", attrs);
-    NWWriter_SUMO::writeTrafficLights(device, tc);
+    const OptionsCont& oc = OptionsCont::getOptions();
+    const bool dlrNavteq = oc.exists("dlr-navteq.plain") && oc.getBool("dlr-navteq.plain");
+    NWWriter_SUMO::writeTrafficLights(device, tc, dlrNavteq ? NWWriter_SUMO::PLAIN_NAVTEQ : NWWriter_SUMO::PLAIN);
     // we also need to remember the associations between tlLogics and connections
     // since the information in con.xml is insufficient
     for (std::map<std::string, NBEdge*>::const_iterator i = ec.begin(); i != ec.end(); ++i) {
@@ -458,19 +390,9 @@ NWWriter_XML::writeJoinedJunctions(const std::string& filename, NBNodeCont& nc) 
     attrs[SUMO_ATTR_VERSION] = toString(NETWORK_VERSION);
     OutputDevice& device = OutputDevice::getDevice(filename);
     device.writeXMLHeader("nodes", "nodes_file.xsd", attrs);
-    const std::vector<std::set<std::string> >& clusters = nc.getJoinedClusters();
-    for (std::vector<std::set<std::string> >::const_iterator it = clusters.begin(); it != clusters.end(); it++) {
-        assert((*it).size() > 0);
-        device.openTag(SUMO_TAG_JOIN);
-        // prepare string
-        std::ostringstream oss;
-        for (std::set<std::string>::const_iterator it_id = it->begin(); it_id != it->end(); it_id++) {
-            oss << *it_id << " ";
-        }
-        // remove final space
-        std::string ids = oss.str();
-        device.writeAttr(SUMO_ATTR_NODES, ids.substr(0, ids.size() - 1));
-        device.closeTag();
+    for (const std::set<std::string>& joined : nc.getJoinedClusters()) {
+        assert(joined.size() > 0);
+        device.openTag(SUMO_TAG_JOIN).writeAttr(SUMO_ATTR_NODES, joined).closeTag();
     }
     device.close();
 }
@@ -528,23 +450,6 @@ NWWriter_XML::writeDistricts(const OptionsCont& oc, NBDistrictCont& dc) {
     device.writeXMLHeader("additional", "additional_file.xsd");
     for (std::map<std::string, NBDistrict*>::const_iterator i = dc.begin(); i != dc.end(); i++) {
         NWWriter_SUMO::writeDistrict(device, *(*i).second);
-    }
-}
-
-
-void
-NWWriter_XML::writeShape(OutputDevice& out, const GeoConvHelper& gch, PositionVector shape, SumoXMLAttr attr, bool useGeo, bool geoAccuracy) {
-    if (useGeo) {
-        for (int i = 0; i < (int) shape.size(); i++) {
-            gch.cartesian2geo(shape[i]);
-        }
-    }
-    if (geoAccuracy) {
-        out.setPrecision(gPrecisionGeo);
-    }
-    out.writeAttr(attr, shape);
-    if (geoAccuracy) {
-        out.setPrecision();
     }
 }
 

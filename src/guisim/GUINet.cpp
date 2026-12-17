@@ -38,7 +38,7 @@
 #include <utils/common/MsgHandler.h>
 #include <utils/common/StringUtils.h>
 #include <utils/common/RGBColor.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/gui/div/GLObjectValuePassConnector.h>
 #include <microsim/MSNet.h>
 #include <microsim/MSEdgeWeightsStorage.h>
@@ -603,6 +603,19 @@ void
 GUINet::unlock() {
     myLock.unlock();
 }
+
+
+void
+GUINet::lockPendingEmits() const {
+    myPendingEmitsLock.lock();
+}
+
+
+void
+GUINet::unlockPendingEmits() const {
+    myPendingEmitsLock.unlock();
+}
+
 
 GUIMEVehicleControl*
 GUINet::getGUIMEVehicleControl() {

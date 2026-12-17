@@ -22,7 +22,7 @@
 
 #include <iostream>
 #include <cassert>
-#include <map>
+#include <limits>
 #include <vector>
 #include <microsim/MSBaseVehicle.h>
 #include <microsim/MSEdge.h>
@@ -172,6 +172,13 @@ public:
         return 0;
     }
 
+    bool instantStopping() const {
+        return true;
+    }
+
+    /// @brief process triggered stops and return true if all stops on the current segment are completed
+    bool endTriggeredStop();
+
     ///@brief ends the current stop and performs loading/unloading
     void processStop();
 
@@ -212,14 +219,44 @@ public:
         return myEventTime;
     }
 
+    /// @brief Sets the index of the vehicle's event (orders events with the same time)
+    inline void setEventIndex(long long int index) {
+        myEventIndex = index;
+    }
+
+    /// @brief Returns the index of the vehicle's event
+    inline long long int getEventIndex() const {
+        return myEventIndex;
+    }
+
+    /** @brief Sets the minimum time at which the vehicle leaves its current segment (this includes planned stops)
+     * @param[in] t The leaving time
+     */
+    inline void setUnqueuedEventTime(SUMOTime t) {
+        myUnqueuedEventTime = t;
+    }
+    /** @brief Returns the minimum time at which the vehicle leaves its current segment
+     * @return The minimum time the vehicle could leave its segment at
+     */
+    inline SUMOTime getUnqueuedEventTime() const {
+        return myUnqueuedEventTime;
+    }
+
 
     /** @brief Sets the current segment the vehicle is at together with its que
      * @param[in] s The current segment
      * @param[in] q The current que
      */
     inline virtual void setSegment(MESegment* s, int idx = 0) {
+        if (!MESegment::isInvalid(mySegment)) {
+            mySegment->invalidateMesoPositions();
+        }
+        invalidateMesoPosition();
         mySegment = s;
         myQueIndex = idx;
+        if (!MESegment::isInvalid(mySegment)) {
+            mySegment->invalidateMesoPositions();
+        }
     }
 
 
@@ -237,6 +274,27 @@ public:
      */
     inline int getQueIndex() const {
         return myQueIndex;
+    }
+
+    /// @brief Returns the cached interpolated mesoscopic position
+    double getMesoPosition() const {
+        return myMesoPosition;
+    }
+
+    /// @brief Sets the interpolated position and lateral overlap offset
+    void setMesoPosition(double pos, int overlap) {
+        myMesoPosition = pos;
+        myMesoPositionOverlap = overlap;
+    }
+
+    /// @brief Returns the lateral offset used to visualize overlapping mesoscopic vehicles
+    int getMesoPositionOverlap() const {
+        return myMesoPositionOverlap;
+    }
+
+    /// @brief Invalidates the cached interpolated position
+    void invalidateMesoPosition() {
+        myMesoPosition = -std::numeric_limits<double>::max();
     }
 
     /** @brief Get the vehicle's lateral position on the edge of the given lane
@@ -291,6 +349,11 @@ public:
         return MAX2(SUMOTime(0), myEventTime - myBlockTime);
     }
 
+    /// @brief Returns the time lost compare to free flow
+    inline SUMOTime getQueuingTimeLoss() const {
+        return MAX2(SUMOTime(0), myEventTime - myUnqueuedEventTime);
+    }
+
     inline SUMOTime getTimeLoss() const {
         // slow-downs while driving are not modelled
         return getWaitingTime();
@@ -321,9 +384,9 @@ public:
     bool replaceRoute(ConstMSRoutePtr route,  const std::string& info, bool onInit = false, int offset = 0, bool addRouteStops = true, bool removeStops = true, std::string* msgReturn = nullptr);
 
     /** @brief Returns whether the vehicle is allowed to pass the next junction, checks also for triggered stops
-     * @return true iff the vehicle may drive over the next junction
+     * @return MESegment::PROCEED_YES iff the vehicle may drive over the next junction
      */
-    bool mayProceed();
+    int mayProceed();
 
     /** @brief Updates a single vehicle detector if present
      */
@@ -345,6 +408,14 @@ public:
 
     bool hasInfluencer() const {
         return myInfluencer != nullptr;
+    }
+
+    void markJammed(bool jammed) {
+        myWasJammed = jammed;
+    }
+
+    bool wasJammed() const {
+        return myWasJammed;
     }
 
     /// @name state io
@@ -369,11 +440,26 @@ protected:
     /// @brief The (planned) time of leaving the segment (cell)
     SUMOTime myEventTime;
 
+    /// @brief The index of the vehicle's event (orders events with the same time)
+    long long int myEventIndex;
+
     /// @brief The time the vehicle entered its current segment
     SUMOTime myLastEntryTime;
 
     /// @brief The time at which the vehicle was blocked on its current segment
     SUMOTime myBlockTime;
+
+    /// @brief The expected time of leaving the segment when following the leader at free-flow headway
+    SUMOTime myUnqueuedEventTime;
+
+    /// @brief Whether this vehicle was jammed on it's previous normal segment
+    bool myWasJammed;
+
+    /// @brief The interpolated mesoscopic position on the current edge (-maxdouble when invalid)
+    double myMesoPosition = -std::numeric_limits<double>::max();
+
+    /// @brief The lateral offset used to visualize overlapping mesoscopic vehicles
+    int myMesoPositionOverlap = 0;
 
     /// @brief An instance of a velocity/lane influencing instance; built in "getInfluencer"
     BaseInfluencer* myInfluencer;

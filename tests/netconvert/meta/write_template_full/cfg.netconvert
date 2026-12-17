@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- generated on 2026-04-01T00:10:46.245082+01:00 by Eclipse SUMO netconvert v1_26_0+0915-c030b39bdd3
+<!-- generated on 2026-11-10T16:36:56.273209+01:00 by Eclipse SUMO netconvert v1_28_0+0490-0028982655c
 -->
 
 <netconvertConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/netconvertConfiguration.xsd">
@@ -46,7 +46,7 @@
         <precision.geo value="6" type="INT" help="Defines the number of digits after the comma for lon,lat output"/>
         <output.compression value="" type="STR" help="Defines the standard compression algorithm (currently only for parquet output)"/>
         <output.format value="xml" type="STR" help="Defines the standard output format if not derivable from the file name (&apos;xml&apos;, &apos;csv&apos;, &apos;parquet&apos;)"/>
-        <output.column-header value="tag" type="STR" help="How to derive column headers from attribute names (&apos;none&apos;, &apos;tag&apos;, &apos;auto&apos;, &apos;plain&apos;)"/>
+        <output.column-header value="auto" type="STR" help="How to derive column headers from attribute names (&apos;none&apos;, &apos;tag&apos;, &apos;auto&apos;, &apos;plain&apos;, &apos;full&apos;)"/>
         <output.column-separator value=";" type="STR" help="Separator in CSV output"/>
         <human-readable-time value="false" synonymes="H" type="BOOL" help="Write time values as hour:minute:second or day:hour:minute:second rather than seconds"/>
         <output-file value="" synonymes="o output sumo-output" type="FILE" help="The generated net will be written to FILE"/>
@@ -62,6 +62,7 @@
         <dlr-navteq-output value="" type="FILE" help="The generated net will be written to dlr-navteq files with the given PREFIX"/>
         <dlr-navteq.version value="6.5" type="STR" help="The dlr-navteq output format version to write"/>
         <dlr-navteq.precision value="2" type="INT" help="The network coordinates are written with the specified level of output precision"/>
+        <dlr-navteq.plain value="false" type="BOOL" help="Write extra attributes into plain output"/>
         <output.street-names value="false" type="BOOL" help="Street names will be included in the output (if available)"/>
         <output.original-names value="false" type="BOOL" help="Writes original names, if given, as parameter"/>
         <output.removed-nodes value="false" type="BOOL" help="Writes IDs of nodes remove with --geometry.remove into edge param"/>
@@ -142,6 +143,12 @@
         <speed.factor value="1" type="FLOAT" help="Modifies all edge speeds by multiplying by FLOAT"/>
         <speed.minimum value="0" type="FLOAT" help="Modifies all edge speeds to at least FLOAT"/>
         <edges.join-tram-dist value="-1" type="FLOAT" help="Joins tram edges into road lanes with similar geometry (within FLOAT distance)"/>
+        <tls.actuated.jam-threshold value="-1" type="FLOAT" help="Sets default jam-threshold parameter for all actuation detectors"/>
+        <tls.actuated.show-detectors value="false" type="BOOL" help="Sets default show-detectors parameter for all actuation detectors"/>
+        <tls.actuated.passing-time value="-1" type="FLOAT" help="Sets default passing-time parameter for all actuation detectors"/>
+        <tls.actuated.detector-gap value="0" type="FLOAT" help="Sets default detector-gap parameter for all actuation detectors"/>
+        <tls.actuated.detector-length value="-1" type="FLOAT" help="Sets default detector-length parameter for all actuation detectors"/>
+        <tls.actuated.inactive-threshold value="-1" type="FLOAT" help="Sets default inactive-threshold parameter for all actuation detectors"/>
     </processing>
 
     <building_defaults>
@@ -236,6 +243,7 @@
         <remove-edges.by-vclass value="" type="STR[]" help="Remove edges which allow only vclasses from STR[]"/>
         <keep-edges.by-type value="" type="STR[]" help="Only keep edges where type is in STR[]"/>
         <keep-edges.components value="0" type="INT" help="Only keep the INT largest weakly connected components"/>
+        <keep-edges.components.keep-ptstops value="true" type="BOOL" help="Keep rail/waterway components that contain public transport stops"/>
         <remove-edges.by-type value="" type="STR[]" help="Remove edges where type is in STR[]"/>
         <remove-edges.isolated value="false" synonymes="remove-isolated" deprecated="remove-isolated" type="BOOL" help="Removes isolated edges"/>
         <keep-lanes.min-width value="0.01" type="FLOAT" help="Only keep lanes with width in meters &gt; FLOAT"/>
@@ -350,7 +358,8 @@
         <osm.all-attributes value="false" synonymes="osm.all-tags" type="BOOL" help="Whether additional attributes shall be imported"/>
         <osm.extra-attributes value="all" synonymes="osm.extra-tags" type="STR[]" help="List of additional attributes that shall be imported from OSM via osm.all-attributes (set &apos;all&apos; to import all)"/>
         <osm.speedlimit-none value="39.4444" type="FLOAT" help="The speed limit to be set when there is no actual speed limit in reality"/>
-        <osm.annotate-defaults value="false" type="BOOL" help="Whether edges shoulds carry information on the usage of typemap defaults"/>
+        <osm.annotate-defaults value="false" type="BOOL" help="Whether edges should carry information on the usage of typemap defaults"/>
+        <osm.etcs-moving-block value="false" type="BOOL" help="Whether ETCS2 track sections should default to moving-block mode"/>
         <matsim.keep-length value="false" type="BOOL" help="The edge lengths given in the MATSim-file will be kept"/>
         <matsim.lanes-from-capacity value="false" type="BOOL" help="The lane number will be computed from the capacity"/>
         <shapefile.street-id value="" synonymes="arcview.street-id" deprecated="arcview.street-id" type="STR" help="Read edge ids from column STR"/>
@@ -382,7 +391,7 @@
         <visum.connectors-lane-number value="3" synonymes="visum.connector-laneno" deprecated="visum.connector-laneno" type="INT" help="Sets connector lane number"/>
         <visum.no-connectors value="true" type="BOOL" help="Excludes connectors"/>
         <visum.recompute-lane-number value="false" synonymes="visum.recompute-laneno" deprecated="visum.recompute-laneno" type="BOOL" help="Computes the number of lanes from the edges&apos; capacities"/>
-        <visum.verbose-warnings value="false" type="BOOL" help="Prints all warnings, some of which are due to VISUM misbehaviour"/>
+        <visum.verbose-warnings value="false" type="BOOL" help="Prints all warnings, some of which are due to VISUM misbehavior"/>
         <visum.lanes-from-capacity.norm value="1800" synonymes="capacity-norm lanes-from-capacity.norm" deprecated="capacity-norm" type="FLOAT" help="The factor for flow to no. lanes conversion"/>
         <opendrive.import-all-lanes value="false" type="BOOL" help="Imports all lane types"/>
         <opendrive.curve-resolution value="2" type="FLOAT" help="The geometry resolution in m when importing curved geometries as line segments."/>

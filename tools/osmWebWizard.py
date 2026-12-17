@@ -36,7 +36,9 @@ from zipfile import ZipFile
 import base64
 import ssl
 import collections
+import gettext
 from http.server import HTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlsplit, parse_qs
 import time
 
 import osmGet
@@ -49,6 +51,7 @@ from webWizard.SimpleWebSocketServer import SimpleWebSocketServer, WebSocket
 
 SUMO_HOME = os.environ.get("SUMO_HOME", os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 DEFAULT_PORT = 8010
+DEFAULT_PT_MODES = "bus,tram,train,subway,light_rail,monorail,trolleybus,minibus,share_taxi,aerialway,ferry"
 
 try:
     basestring
@@ -104,17 +107,23 @@ vehicleParameters = {
     "persontrips": PP + ["--persontrips", "--trip-attributes", 'modes="public"'],
 }
 
+
+def N_(message):
+    """Marks a string for translation (into the language of the web interface) without translating it."""
+    return message
+
+
 vehicleNames = {
-    "passenger": "Cars",
-    "truck": "Trucks",
-    "bus": "Bus",
-    "motorcycle": "Motorcycles",
-    "bicycle": "Bicycles",
-    "pedestrian": "Pedestrians",
-    "tram": "Trams",
-    "rail_urban": "Urban Trains",
-    "rail": "Trains",
-    "ship": "Ships"
+    "passenger": N_("Cars"),
+    "truck": N_("Trucks"),
+    "bus": N_("Bus"),
+    "motorcycle": N_("Motorcycles"),
+    "bicycle": N_("Bicycles"),
+    "pedestrian": N_("Pedestrians"),
+    "tram": N_("Trams"),
+    "rail_urban": N_("Urban Trains"),
+    "rail": N_("Trains"),
+    "ship": N_("Ships")
 }
 
 
@@ -157,8 +166,14 @@ class Builder(object):
         if self.tmp is None:
             self.tmp = tempfile.mkdtemp()
 
+        self.decalError = False
         self.origDir = os.getcwd()
         print("Building scenario in '%s'." % self.tmp)
+        # progress messages are shown in the language of the web interface
+        self.translations = getTranslation(data.get("language") or "en")[1]
+
+    def TL(self, message):
+        return self.translations.get(message, message)
 
     def report(self, message):
         pass
@@ -193,13 +208,13 @@ class Builder(object):
             # fixed input testing mode
             self.files["osm"] = self.data['osm']
         else:
-            self.report("Downloading map data")
+            self.report(self.TL("Downloading map data"))
             osmArgs = ["-b=" + (",".join(map(str, self.data["coords"]))), "-p", self.prefix, "-d", self.tmp, "-z"]
-            if self.data["poly"]:
+            if self.data.get("poly"):
                 osmArgs.append("--shapes")
-            if 'osmMirror' in self.data:
+            if self.data.get("osmMirror"):
                 osmArgs += ["-u", self.data["osmMirror"]]
-            if 'roadTypes' in self.data:
+            if self.data.get("roadTypes"):
                 osmArgs += ["-r", json.dumps(self.data["roadTypes"])]
             if self.data.get("verbose"):
                 osmArgs.append("--verbose")
@@ -215,7 +230,7 @@ class Builder(object):
         self.additionalFiles = []
         self.routenames = []
 
-        if self.data["poly"]:
+        if self.data.get("poly"):
             # output name for the poly file, will be used by osmBuild and sumo-gui
             self.filename("poly", ".poly.xml.gz")
 
@@ -238,6 +253,8 @@ class Builder(object):
             netconvertOptions += ",--osm.sidewalks"
             typefiles.append(typemaps["urban"])
             typefiles.append(typemaps["pedestrians"])
+            if self.data.get("carOnlyNetwork"):
+                netconvertOptions += ",--sidewalks.guess"
         # if ferry PT mode is requested, aslo include ships typemap for netconvert
         if ("ship" in self.data["vehicles"] or
             (self.data.get("publicTransport")
@@ -248,7 +265,7 @@ class Builder(object):
             typefiles.append(typemaps["bicycles"])
             netconvertOptions += ",--osm.bike-access"
         # special treatment for public transport
-        if self.data["publicTransport"]:
+        if self.data.get("publicTransport"):
             self.filename("stops", "_stops.add.xml")
             netconvertOptions += ",--ptstop-output,%s" % self.files["stops"]
             netconvertOptions += ",--ptline-clean-up"
@@ -258,16 +275,18 @@ class Builder(object):
             self.additionalFiles.append(self.files["stops"])
             netconvertOptions += ",--railway.topology.repair"
             typefiles.append(typemaps["aerialway"])
-        if self.data["leftHand"]:
+        if self.data.get("leftHand"):
             netconvertOptions += ",--lefthand"
         if self.data.get("verbose"):
             netconvertOptions += ",--verbose"
-        if self.data["decal"]:
-            # change projection to web-mercator to match the background image projection
-            netconvertOptions += ",--proj,+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0 +k=1.0 +units=m +nadgrids=@null +wktext +no_defs"  # noqa
+        if self.data.get("decal") and not tileGet.HAVE_GDAL:
+            print("GDAL tools are not available, background image will be distorted.", file=sys.stderr)
+            # we used to change projection to web-mercator to match the background image projection
+            # the line below is kept for reference (or to be re-enabled via an option)
+            # netconvertOptions += ",--proj,+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0 +k=1.0 +units=m +nadgrids=@null +wktext +no_defs"  # noqa
 
-        if self.data["carOnlyNetwork"]:
-            if self.data["publicTransport"]:
+        if self.data.get("carOnlyNetwork"):
+            if self.data.get("publicTransport"):
                 options += ["--vehicle-classes", "publicTransport"]
             else:
                 options += ["--vehicle-classes", "passenger"]
@@ -276,20 +295,20 @@ class Builder(object):
         options += ["--netconvert-options", netconvertOptions]
         options += ["--polyconvert-options", " -v,--osm.keep-full-type,--osm.merge-relations,1"]
 
-        self.report("Converting map data")
+        self.report(self.TL("Converting map data"))
         osmBuild.build(options)
         ptOptions = None
         hasPTFlows = False
         begin = self.data.get("begin", 0)
-        if self.data["publicTransport"]:
-            self.report("Generating public transport schedule")
+        if self.data.get("publicTransport"):
+            self.report(self.TL("Generating public transport schedule"))
             self.filename("pt_stopinfos", "stopinfos.xml", False)
             self.filename("pt_vehroutes", "vehroutes.xml", False)
             self.filename("pt_trips", "trips.trips.xml", False)
             ptOptions = [
                 "-n", self.files["net"],
-                "-b", begin,
-                "-e", begin + self.data["duration"],
+                "-b", sumolib.miscutils.intIfPossible(begin),
+                "-e", sumolib.miscutils.intIfPossible(begin + self.data["duration"]),
                 "-p", "600",
                 "--random-begin",
                 "--seed", "42",
@@ -314,26 +333,30 @@ class Builder(object):
                     ptlines2flows.main(ptlines2flows.get_options(ptOptions))
                     hasPTFlows = True
 
-        if self.data["decal"]:
-            self.report("Downloading background images")
+        if self.data.get("decal"):
+            self.report(self.TL("Downloading background images"))
             tileOptions = [
                 "-n", self.files["net"],
-                "-t", "100",
+                "--zoom", str(self.data["tileZoom"]),
                 "-d", "background_images",
                 "-l", "-300",
                 "-a", "Mozilla/5.0 (X11; Linux x86_64) osmWebWizard.py/1.0 (+https://github.com/eclipse-sumo/sumo)",
             ]
+            if tileGet.HAVE_GDAL:
+                tileOptions += ["--reproject", "--background-factor", "0.8"]
             try:
                 os.chdir(self.tmp)
                 os.mkdir("background_images")
                 tileGet.get(tileOptions)
-                self.report("Success.")
+                self.report(self.TL("Success."))
                 self.decalError = False
             except Exception as e:
                 os.chdir(self.tmp)
                 shutil.rmtree("background_images", ignore_errors=True)
-                self.report("Error while downloading background images: %s" % e)
+                self.report(self.TL("Error while downloading background images: %s") % e)
                 self.decalError = True
+            finally:
+                os.chdir(self.origDir)
 
         if self.data["vehicles"] or hasPTFlows:
             # routenames stores all routefiles and will join the items later, will
@@ -345,17 +368,17 @@ class Builder(object):
             seed = 42
             for vehicle in sorted(self.data["vehicles"].keys()):
                 options = self.data["vehicles"][vehicle]
-                self.report("Processing %s" % vehicleNames[vehicle])
+                self.report(self.TL("Processing %s") % self.TL(vehicleNames[vehicle]))
 
                 self.filename("route", ".%s.rou.xml" % vehicle)
                 self.filename("trips", ".%s.trips.xml" % vehicle)
 
                 try:
-                    options = self.parseTripOpts(vehicle, options, self.data["publicTransport"])
+                    options = self.parseTripOpts(vehicle, options, self.data.get("publicTransport", False))
                 except ZeroDivisionError:
                     continue
 
-                if vehicle == "pedestrian" and self.data["publicTransport"]:
+                if vehicle == "pedestrian" and self.data.get("publicTransport"):
                     addFiles = [self.files["stops"]]
                     if hasPTFlows:
                         addFiles.append(self.files["ptroutes"])
@@ -416,8 +439,8 @@ class Builder(object):
                 "--insertion-density", options["count"],
                 "-o", self.files["trips"],
                 "-r", self.files["route"],
-                "-b", begin,
-                "-e", begin + self.data["duration"]]
+                "-b", sumolib.miscutils.intIfPossible(begin),
+                "-e", sumolib.miscutils.intIfPossible(begin + self.data["duration"])]
         if vehicle == "pedestrian" and publicTransport:
             opts += vehicleParameters["persontrips"]
         else:
@@ -428,11 +451,11 @@ class Builder(object):
     def makeConfigFile(self):
         "Save the configuration for SUMO in a file"
 
-        self.report("Generating configuration file")
+        self.report(self.TL("Generating configuration file"))
 
         self.filename("guisettings", ".view.xml")
         with open(self.files["guisettings"], 'w') as f:
-            if self.data["decal"] and not self.decalError:
+            if self.data.get("decal") and not self.decalError:
                 f.write("""
 <viewsettings>
     <scheme name="real world"/>
@@ -471,13 +494,23 @@ class Builder(object):
                 fadd.write("</additional>\n")
             self.additionalFiles.append(self.files["outadd"])
 
-        if self.data["publicTransport"]:
+        if self.data.get("publicTransport"):
             opts += ["--stop-output", "stopinfos.xml"]
 
         if len(self.additionalFiles) > 0:
             opts += ["-a", ",".join(self.getRelative(self.additionalFiles))]
 
         subprocess.call(opts, cwd=self.tmp)
+        self.saveWizardConfig()
+
+    def saveWizardConfig(self):
+        "Save the osmWebWizard configuration for reproducing the scenario"
+
+        self.filename("wizardcfg", ".wizardcfg")
+        args = data_to_args(self.data, self.tmp)
+        wizardOpts = get_parser().parse_args(args)
+        with sumolib.miscutils.openz(self.files["wizardcfg"], "w") as f:
+            f.write(wizardOpts.config_as_string)
 
     def createBatch(self):
         "Create a batch / bash file "
@@ -491,7 +524,7 @@ class Builder(object):
         os.chmod(self.files["run.bat"], BATCH_MODE)
 
     def openSUMO(self):
-        self.report("Calling SUMO")
+        self.report(self.TL("Calling SUMO"))
 
         sumogui = sumolib.checkBinary("sumo-gui")
 
@@ -500,23 +533,23 @@ class Builder(object):
     def createZip(self):
         "Create a zip file with everything inside which SUMO GUI needs, returns it base64 encoded"
 
-        self.report("Building zip file")
+        self.report(self.TL("Building zip file"))
 
         self.filename("zip", ".zip")
 
         with ZipFile(self.files["zip"], "w") as zipfile:
-            files = ["net", "guisettings", "config", "run.bat"]
+            files = ["net", "guisettings", "config", "run.bat", "wizardcfg"]
 
-            if self.data["vehicles"] or self.data["publicTransport"]:
+            if "build.bat" in self.files:
                 files += ["build.bat"]
 
-            if self.data["poly"]:
+            if self.data.get("poly"):
                 files += ["poly"]
 
             # translate the pseudo file names to real file names
             files = list(map(lambda name: self.files[name], files))
 
-            if self.data["vehicles"]:
+            if self.routenames:
                 files += self.routenames
 
             # add the files to the zip
@@ -575,12 +608,12 @@ class OSMImporterWebSocket(WebSocket):
 
                 self.sendMessage(b"zip " + data)
         except ssl.CertificateError:
-            self.report("Error with SSL certificate, try 'pip install -U certifi'.")
+            self.report(builder.TL("Error with SSL certificate, try 'pip install -U certifi'."))
         except Exception as e:
             print(traceback.format_exc())
             # reset 'Generate Scenario' button
             while self.steps > 0:
-                self.report(str(e) + ", recovering.")
+                self.report(builder.TL("%s, recovering.") % e)
             if os.path.isdir(builder.tmp) and not os.listdir(builder.tmp):
                 os.rmdir(builder.tmp)
         os.chdir(builder.origDir)
@@ -619,12 +652,12 @@ class OSMImporterHTTPHandler(SimpleHTTPRequestHandler):
                 self.server.messages.append(b"zip " + builder.createZip())
                 builder.finalize()
         except ssl.CertificateError:
-            self.report("Error with SSL certificate, try 'pip install -U certifi'.")
+            self.report(builder.TL("Error with SSL certificate, try 'pip install -U certifi'."))
         except Exception as e:
             print(traceback.format_exc())
             # reset 'Generate Scenario' button
             while self.steps > 0:
-                self.report(str(e) + ", recovering.")
+                self.report(builder.TL("%s, recovering.") % e)
             if os.path.isdir(builder.tmp) and not os.listdir(builder.tmp):
                 os.rmdir(builder.tmp)
         os.chdir(builder.origDir)
@@ -645,7 +678,14 @@ class OSMImporterHTTPHandler(SimpleHTTPRequestHandler):
             self.send_error(404)
 
     def do_GET(self):
-        if self.path == "/progress":
+        url = urlsplit(self.path)
+        if url.path == "/translation":
+            lang, messages = getTranslation(parse_qs(url.query).get("lang", [""])[0])
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"language": lang, "messages": messages}).encode())
+        elif self.path == "/progress":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -653,6 +693,30 @@ class OSMImporterHTTPHandler(SimpleHTTPRequestHandler):
             del self.server.messages[:1]
         else:
             super().do_GET()
+
+
+def getTranslation(languages):
+    """Returns the code of the first available language from the comma separated list
+    (as sent by the browser) and the translated strings of the web wizard as a dictionary."""
+    # use the same SUMO tree the web interface is served from
+    localeDir = os.path.join(os.path.dirname(OSMImporterHTTPHandler.web_root), "..", "data", "locale")
+    available = {}
+    if os.path.isdir(localeDir):
+        available = {d.lower(): d for d in os.listdir(localeDir)
+                     if os.path.exists(os.path.join(localeDir, d, "LC_MESSAGES", "osmWebWizard.mo"))}
+    for lang in languages.split(","):
+        parts = lang.split(";")[0].strip().replace("_", "-").lower().split("-")
+        if parts[0] == "en":
+            break
+        if parts[0] == "zh" and len(parts) > 1 and parts[1] in ("tw", "hk", "mo"):
+            parts = ["zh", "hant"]
+        for i in range(len(parts), 0, -1):
+            code = available.get("-".join(parts[:i]))
+            if code is not None:
+                with open(os.path.join(localeDir, code, "LC_MESSAGES", "osmWebWizard.mo"), "rb") as mo:
+                    catalog = gettext.GNUTranslations(mo)._catalog
+                return code, {k: v for k, v in catalog.items() if isinstance(k, str) and k and v}
+    return "en", {}
 
 
 def watchdog(server, timeout=3600):
@@ -664,16 +728,17 @@ def watchdog(server, timeout=3600):
             break
 
 
-def get_options(args=None):
+def get_parser():
     parser = sumolib.options.ArgumentParser(description="OSM Web Wizard for SUMO")
     parser.add_argument("--web-socket", action="store_true", default=False,
                         help="Create a (legacy) websocket instead of running a http server.")
     parser.add_argument("--remote", action="store_true", default=False,
                         help="In remote mode, SUMO GUI will not be automatically opened instead a zip file " +
                         "will be generated.")
-    parser.add_argument("--osm-file", default="osm_bbox.osm.xml", dest="osmFile", help="use input file from path.")
+    parser.add_argument("--osm-file", dest="osmFile", fix_path=True, type=parser.file,
+                        help="use input file from path.")
     parser.add_argument("--test-output", dest="testOutputDir",
-                        help="Run with pre-defined options on file 'osm_bbox.osm.xml' and " +
+                        help="Run non-interactively on '--osm-file' or '--bbox' and " +
                         "write output to the given directory.")
     parser.add_argument("--bbox", help="bounding box to retrieve in geo coordinates west,south,east,north.")
     parser.add_argument("-o", "--output", dest="outputDir",
@@ -682,6 +747,8 @@ def get_options(args=None):
     parser.add_argument("--port", type=int,
                         help="Port for the web socket or server. By default a random port is chosen.")
     parser.add_argument("-v", "--verbose", action="store_true", default=False, help="tell me what you are doing")
+    parser.add_argument("--language",
+                        help="Language of the web interface (by default the language of the browser is used).")
     parser.add_argument("-b", "--begin", default=0, type=sumolib.miscutils.parseTime,
                         help="Defines the begin time for the scenario.")
     parser.add_argument("-e", "--end", default=900, type=sumolib.miscutils.parseTime,
@@ -689,51 +756,156 @@ def get_options(args=None):
     parser.add_argument("-n", "--netconvert-options", help="additional comma-separated options for netconvert")
     parser.add_argument("--demand", default="passenger:6f5,bicycle:2f2,pedestrian:4,ship:1f40",
                         help="Traffic demand definition for non-interactive mode.")
-    return parser.parse_args(args)
+    parser.add_argument("--poly", "--polygons", dest="poly", action="store_true", default=False,
+                        help="Add polygons (buildings, waterways, etc.) to the scenario.")
+    parser.add_argument("--public-transport", dest="publicTransport", action="store_true", default=False,
+                        help="Import public transport stops and schedules.")
+    parser.add_argument("--pt-modes", dest="ptModes", default=DEFAULT_PT_MODES,
+                        help="Comma-separated list of public transport modes to import.")
+    parser.add_argument("--car-only", "--car-only-network", dest="carOnlyNetwork",
+                        action="store_true", default=False,
+                        help="Only import roads accessible to passenger cars (plus public transport if enabled).")
+    parser.add_argument("--decal", "--satellite-background", dest="decal", action="store_true", default=False,
+                        help="Download satellite background images.")
+    parser.add_argument("--tile-zoom", dest="tileZoom", type=int, default=17,
+                        help="Zoom level for downloaded satellite background images (12-19).")
+    parser.add_argument("--left-hand", "--lefthand", dest="leftHand", action="store_true", default=False,
+                        help="Assume left-hand traffic.")
+    parser.add_argument("--road-types", dest="roadTypes",
+                        help="JSON dictionary mapping OSM categories to lists of allowed road types.")
+    parser.add_argument("--osm-mirror", dest="osmMirror",
+                        help="Overpass API mirror URL or shortcut to download OSM data from.")
+    return parser
+
+
+def get_options(args=None):
+    return get_parser().parse_args(args)
+
+
+def options_to_data(options):
+    demand = collections.defaultdict(dict)
+    if options.demand:
+        for mode in options.demand.split(","):
+            k, v = mode.split(":")
+            if "f" in v:
+                demand[k]["count"], demand[k]["fringeFactor"] = v.split("f")
+            else:
+                demand[k]["count"] = v
+    ptModes = {}
+    if options.ptModes:
+        for mode in options.ptModes.split(","):
+            mode = mode.strip()
+            if mode:
+                ptModes[mode] = True
+    osmFile = options.osmFile
+    if osmFile is None and options.bbox is None:
+        osmFile = "osm_bbox.osm.xml"
+    data = {
+        "begin": options.begin,
+        "duration": options.end - options.begin,
+        "vehicles": demand,
+        "poly": options.poly,
+        "publicTransport": options.publicTransport,
+        "ptModes": ptModes,
+        "leftHand": options.leftHand,
+        "decal": options.decal,
+        "tileZoom": options.tileZoom,
+        "verbose": options.verbose,
+        "carOnlyNetwork": options.carOnlyNetwork,
+        "coords": options.bbox.split(",") if options.bbox else None,
+        "options": options.netconvert_options,
+    }
+    if osmFile is not None:
+        data["osm"] = os.path.abspath(osmFile)
+    if options.language:
+        data["language"] = options.language
+    outputDir = options.testOutputDir if options.testOutputDir is not None else options.outputDir
+    if outputDir is not None:
+        data["outputDir"] = outputDir
+    if options.osmMirror:
+        data["osmMirror"] = options.osmMirror
+    if options.roadTypes:
+        try:
+            data["roadTypes"] = json.loads(options.roadTypes)
+        except ValueError:
+            data["roadTypes"] = json.loads(options.roadTypes.replace("'", '"'))
+    return data
+
+
+def data_to_args(data, baseDir=None):
+    args = []
+    if data.get("coords"):
+        args.append("--bbox=" + ",".join(map(str, data["coords"])))
+    elif data.get("osm"):
+        osmPath = data["osm"]
+        if baseDir is not None:
+            try:
+                osmPath = os.path.relpath(osmPath, baseDir).replace(os.sep, "/")
+            except ValueError:
+                pass
+        args.append("--osm-file=" + osmPath)
+    if data.get("language"):
+        args.append("--language=" + data["language"])
+    begin = data.get("begin", 0)
+    if begin:
+        args.append("--begin=" + str(sumolib.miscutils.intIfPossible(begin)))
+    if "duration" in data:
+        end = begin + data["duration"]
+        args.append("--end=" + str(sumolib.miscutils.intIfPossible(end)))
+    if data.get("options"):
+        args.append("--netconvert-options=" + data["options"])
+    vehicles = data.get("vehicles", {})
+    demandParts = []
+    for k in sorted(vehicles.keys()):
+        v = vehicles[k]
+        if "fringeFactor" in v:
+            demandParts.append("%s:%sf%s" % (k, sumolib.miscutils.intIfPossible(float(v["count"])),
+                                             sumolib.miscutils.intIfPossible(float(v["fringeFactor"]))))
+        else:
+            demandParts.append("%s:%s" % (k, sumolib.miscutils.intIfPossible(float(v["count"]))))
+    args.append("--demand=" + ",".join(demandParts))
+    if data.get("poly"):
+        args.append("--poly")
+    if data.get("publicTransport"):
+        args.append("--public-transport")
+    if data.get("ptModes") is not None:
+        defaultModes = DEFAULT_PT_MODES.split(",")
+        enabled = [m for m in defaultModes if data["ptModes"].get(m)]
+        for m, val in data["ptModes"].items():
+            if val and m not in defaultModes:
+                enabled.append(m)
+        args.append("--pt-modes=" + ",".join(enabled))
+    if data.get("carOnlyNetwork"):
+        args.append("--car-only")
+    if data.get("decal"):
+        args.append("--decal")
+        if data.get("tileZoom") is not None:
+            args.append("--tile-zoom=" + str(data["tileZoom"]))
+    if data.get("leftHand"):
+        args.append("--left-hand")
+    if data.get("verbose"):
+        args.append("--verbose")
+    if data.get("roadTypes") is not None:
+        args.append("--road-types=" + json.dumps(data["roadTypes"]))
+    if data.get("osmMirror"):
+        args.append("--osm-mirror=" + data["osmMirror"])
+    return args
 
 
 def main(options):
     if options.port is None:
         options.port = DEFAULT_PORT if options.remote else 0
-    if options.testOutputDir is not None:
-        demand = collections.defaultdict(dict)
-        for mode in options.demand.split(","):
-            k, v = mode.split(":")
-            if "f" in v:
-                demand[k]['count'], demand[k]['fringeFactor'] = v.split("f")
-            else:
-                demand[k]['count'] = v
-        data = {u'begin': options.begin,
-                u'duration': options.end - options.begin,
-                u'vehicles': demand,
-                u'osm': os.path.abspath(options.osmFile),
-                u'poly': options.bbox is None,  # reduce download size
-                u'publicTransport': True,
-                u'ptModes': {'bus': True,
-                             'tram': True,
-                             'train': True,
-                             'subway': True,
-                             'light_rail': True,
-                             'monorail': True,
-                             'trolleybus': True,
-                             'minibus': True,
-                             'share_taxi': True,
-                             'aerialway': True,
-                             'ferry': True},
-                u'leftHand': False,
-                u'decal': False,
-                u'verbose': options.verbose,
-                u'carOnlyNetwork': False,
-                u'outputDir': options.testOutputDir,
-                u'coords': options.bbox.split(",") if options.bbox else None,
-                u'options': options.netconvert_options,
-                }
+    if options.testOutputDir is not None or options.bbox is not None or options.osmFile is not None:
+        data = options_to_data(options)
         builder = Builder(data, True)
         builder.build()
         builder.makeConfigFile()
         builder.createBatch()
         if not options.remote:
-            subprocess.call([sumolib.checkBinary("sumo"), "-c", builder.files["config"]])
+            if options.testOutputDir is not None:
+                subprocess.call([sumolib.checkBinary("sumo"), "-c", builder.files["config"]])
+            else:
+                builder.openSUMO()
     elif options.web_socket:
         # everything concerning web sockets is considered legacy
         OSMImporterWebSocket.local = options.testOutputDir is not None or not options.remote
@@ -769,7 +941,10 @@ def main(options):
         if options.remote:
             print("Web server listening on http://%s:%s/ in remote mode." % (httpd.server_name, port))
         else:
-            webbrowser.open("http://127.0.0.1:%s/" % port)
+            url = "http://127.0.0.1:%s/" % port
+            if options.language:
+                url += "?lang=%s" % options.language
+            webbrowser.open(url)
             threading.Thread(target=watchdog, args=(httpd,), daemon=True).start()
         httpd.serve_forever()
 

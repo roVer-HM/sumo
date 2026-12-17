@@ -27,7 +27,7 @@ from datetime import datetime
 SUMO_HOME = os.environ.get('SUMO_HOME',
                            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.append(os.path.join(SUMO_HOME, 'tools'))
-from sumolib.miscutils import parseTime  # noqa
+from sumolib.miscutils import commonprefix, parseTime  # noqa
 
 MAX_POS_DEVIATION = 10
 
@@ -97,6 +97,7 @@ class DetectorGroupData:
 
     def __init__(self, pos, isValid, id=None, detType=None):
         self.ids = []
+        self.lanes = set()
         self.pos = pos
         self.isValid = isValid
         self.totalFlow = 0
@@ -163,7 +164,7 @@ class DetectorGroupData:
     def getName(self, longName, firstName, sep='|'):
         if firstName:
             return self.ids[0]
-        name = os.path.commonprefix(self.ids)
+        name = commonprefix(self.ids)
         if name == "" or longName:
             name = sep.join(sorted(self.ids))
         return name
@@ -171,18 +172,19 @@ class DetectorGroupData:
 
 class DetectorReader(handler.ContentHandler):
 
-    def __init__(self, detFile=None, laneMap=None):
+    def __init__(self, detFile=None, laneMap=None, warnDoubleLane=False):
         self._edge2DetData = defaultdict(list)
         self._det2edge = {}
         self._currentGroup = None
         self._currentEdge = None
         self._laneMap = {} if laneMap is None else laneMap
+        self._warnDoubleLane = warnDoubleLane
         if detFile:
             parser = make_parser()
             parser.setContentHandler(self)
             parser.parse(detFile)
 
-    def addDetector(self, id, pos, edge, detType):
+    def addDetector(self, id, pos, edge, detType, lane=None):
         if id in self._det2edge:
             print("Warning! Detector %s already known." % id, file=sys.stderr)
             return
@@ -191,15 +193,20 @@ class DetectorReader(handler.ContentHandler):
         if self._currentGroup:
             self._currentGroup.ids.append(id)
         else:
-            haveGroup = False
+            group = None
             for data in self._edge2DetData[edge]:
                 if abs(data.pos - pos) <= MAX_POS_DEVIATION:
                     data.ids.append(id)
-                    haveGroup = True
+                    group = data
                     break
-            if not haveGroup:
-                self._edge2DetData[edge].append(
-                    DetectorGroupData(pos, True, id, detType))
+            if group is None:
+                group = DetectorGroupData(pos, True, id, detType)
+                self._edge2DetData[edge].append(group)
+            if lane is not None:
+                if self._warnDoubleLane and lane in group.lanes:
+                    print("Duplicate detectors ('%s') on lane '%s' at pos %s" % (
+                        id, lane, pos), file=sys.stderr)
+                group.lanes.add(lane)
         self._det2edge[id] = edge
 
     def getEdgeDetGroups(self, edge):
@@ -209,7 +216,7 @@ class DetectorReader(handler.ContentHandler):
         if name == 'detectorDefinition' or name == 'e1Detector' or name == 'inductionLoop':
             detType = attrs['type'] if 'type' in attrs else None
             self.addDetector(attrs['id'], float(attrs['pos']),
-                             self._laneMap.get(attrs['lane'], self._currentEdge), detType)
+                             self._laneMap.get(attrs['lane'], self._currentEdge), detType, attrs['lane'])
         elif name == 'group':
             self._currentGroup = DetectorGroupData(float(attrs['pos']),
                                                    attrs.get('valid', "1") == "1")

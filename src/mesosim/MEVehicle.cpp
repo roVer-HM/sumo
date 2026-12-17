@@ -22,12 +22,15 @@
 
 #include <iostream>
 #include <cassert>
+#include <cmath>
+#include <limits>
 #include <utils/common/StdDefs.h>
 #include <utils/common/FileHelpers.h>
 #include <utils/common/MsgHandler.h>
 #include <utils/geom/GeomHelper.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/xml/SUMOSAXAttributes.h>
+#include <utils/sysframe/XMLHelpers.h>
 #include <microsim/devices/MSDevice_Tripinfo.h>
 #include <microsim/devices/MSDevice_Vehroutes.h>
 #include <microsim/devices/MSDevice_Taxi.h>
@@ -56,8 +59,11 @@ MEVehicle::MEVehicle(SUMOVehicleParameter* pars, ConstMSRoutePtr route,
     mySegment(nullptr),
     myQueIndex(0),
     myEventTime(SUMOTime_MIN),
+    myEventIndex(-1),
     myLastEntryTime(SUMOTime_MIN),
     myBlockTime(SUMOTime_MAX),
+    myUnqueuedEventTime(SUMOTime_MIN),
+    myWasJammed(false),
     myInfluencer(nullptr) {
 }
 
@@ -70,12 +76,11 @@ MEVehicle::getBackPositionOnLane(const MSLane* /* lane */) const {
 
 double
 MEVehicle::getPositionOnLane() const {
-    if (MSGlobals::gMesoInterpolatePos) {
-        // interpolation may cause problems with arrivals and calibrators
-        const auto& mesoPos = getEdge()->getMesoPositions();
-        const auto& posIt = mesoPos.find(this);
-        if (posIt != mesoPos.end()) {
-            return posIt->second.first;
+    if (MSGlobals::gMesoInterpolatePos && mySegment != nullptr
+            && !MESegment::isInvalid(mySegment) && myQueIndex >= 0 && myQueIndex < mySegment->numQueues()) {
+        mySegment->updateMesoPositions();
+        if (myMesoPosition != -std::numeric_limits<double>::max()) {
+            return myMesoPosition;
         }
     }
     return mySegment == nullptr ? 0. : (double)mySegment->getIndex() * mySegment->getLength();
@@ -92,7 +97,8 @@ MEVehicle::getAngle() const {
 double
 MEVehicle::getSlope() const {
     const MSLane* const lane = getEdge()->getLanes()[MAX2(0, getQueIndex())];
-    return lane->getShape().slopeDegreeAtOffset(lane->interpolateLanePosToGeometryPos(getPositionOnLane()));
+    return lane->getShape().slopeDegreeAtOffset(lane->interpolateLanePosToGeometryPos(getPositionOnLane()
+                - (MSGlobals::gSlopeCentered ? getLength() / 2 : 0)));
 }
 
 
@@ -147,7 +153,7 @@ MEVehicle::getAverageSpeed() const {
         return 0;
     } else {
         return MIN2(s->getLength() / STEPS2TIME(myEventTime - myLastEntryTime),
-                    getEdge()->getLanes()[myQueIndex]->getVehicleMaxSpeed(this));
+                    s->getVehicleMaxSpeed(*this, myQueIndex));
     }
 }
 
@@ -246,6 +252,7 @@ SUMOTime
 MEVehicle::checkStop(SUMOTime time) {
     const SUMOTime initialTime = time;
     bool hadStop = false;
+    bool reachedStop = false;
     for (MSStop& stop : myStops) {
         if (stop.joinTriggered) {
             WRITE_WARNINGF(TL("Join stops are not available in meso yet (vehicle '%', segment '%')."),
@@ -257,7 +264,12 @@ MEVehicle::checkStop(SUMOTime time) {
         }
         const SUMOTime cur = time;
         if (stop.duration > 0) { // it might be a triggered stop with duration -1
-            time += stop.duration;
+            if (stop.duration >= SUMOTime_MAX / 2) {
+                // avoid overflow!
+                time = SUMOTime_MAX / 2;
+            } else {
+                time += stop.duration;
+            }
         }
         if (stop.pars.until > time) {
             // @note: this assumes the stop is reached at time. With the way this is called in MESegment (time == entryTime),
@@ -268,6 +280,7 @@ MEVehicle::checkStop(SUMOTime time) {
             time = MAX2(cur, stop.pars.ended);
         }
         if (!stop.reached) {
+            reachedStop = true;
             stop.reached = true;
             stop.pars.started = myLastEntryTime;
             stop.endBoarding = stop.pars.extension >= 0 ? time + stop.pars.extension : SUMOTime_MAX;
@@ -279,15 +292,17 @@ MEVehicle::checkStop(SUMOTime time) {
                                    getID(), mySegment->getID(), time2string(time));
                 }
             }
-            MSDevice_Taxi* taxi = static_cast<MSDevice_Taxi*>(getDevice(typeid(MSDevice_Taxi)));
-            if (taxi != nullptr) {
-                taxi->notifyMove(*this, 0, 0, 0);
-            }
         }
         if (stop.triggered || stop.containerTriggered || stop.joinTriggered) {
             time = MAX2(time, cur + DELTA_T);
         }
         hadStop = true;
+    }
+    if (reachedStop) {
+        MSDevice_Taxi* taxi = static_cast<MSDevice_Taxi*>(getDevice(typeid(MSDevice_Taxi)));
+        if (taxi != nullptr) {
+            taxi->notifyMove(*this, 0, 0, 0);
+        }
     }
     MSDevice_Tripinfo* tripinfo = static_cast<MSDevice_Tripinfo*>(getDevice(typeid(MSDevice_Tripinfo)));
     if (tripinfo != nullptr) {
@@ -318,7 +333,9 @@ MEVehicle::resumeFromStopping() {
         myStops.pop_front();
         if (myEventTime > now) {
             // if this is an aborted stop we need to change the event time of the vehicle
-            if (MSGlobals::gMesoNet->removeLeaderCar(this)) {
+            const bool isLeader = myQueIndex != MESegment::PARKING_QUEUE && mySegment->getQueue(myQueIndex).back() == this;
+            if (isLeader) {
+                MSGlobals::gMesoNet->removeLeaderCar(this);
                 myEventTime = now + 1;
                 MSGlobals::gMesoNet->addLeaderCar(this, nullptr);
             }
@@ -386,10 +403,7 @@ MEVehicle::processStop() {
 
 
 bool
-MEVehicle::mayProceed() {
-    if (mySegment == nullptr) {
-        return true;
-    }
+MEVehicle::endTriggeredStop() {
     MSNet* const net = MSNet::getInstance();
     SUMOTime dummy = -1; // boarding- and loading-time are not considered
     for (MSStop& stop : myStops) {
@@ -448,6 +462,18 @@ MEVehicle::mayProceed() {
             // TODO do something useful here
             return false;
         }
+    }
+    return true;
+}
+
+
+int
+MEVehicle::mayProceed() {
+    if (mySegment == nullptr) {
+        return MESegment::PROCEED_YES;
+    }
+    if (!endTriggeredStop()) {
+        return MESegment::PROCEED_NO | MESegment::PROCEED_NO_STOP;
     }
     return mySegment->isOpen(this);
 }
@@ -544,8 +570,8 @@ MEVehicle::getBaseInfluencer() const {
 
 void
 MEVehicle::onRemovalFromNet(const MSMoveReminder::Notification reason) {
-    MSGlobals::gMesoNet->removeLeaderCar(this);
     MSGlobals::gMesoNet->changeSegment(this, MSNet::getInstance()->getCurrentTimeStep(), nullptr, reason);
+    MSGlobals::gMesoNet->removeLeaderCar(this);
 }
 
 
@@ -586,6 +612,9 @@ MEVehicle::saveState(OutputDevice& out) {
     internals.push_back(myBlockTime);
     internals.push_back(isStopped());
     internals.push_back(myPastStops.size());
+    internals.push_back(myWasJammed);
+    internals.push_back(myEventIndex);
+    internals.push_back(myUnqueuedEventTime);
     out.writeAttr(SUMO_ATTR_STATE, toString(internals));
     // save past stops
     for (SUMOVehicleParameter::Stop stop : myPastStops) {
@@ -604,7 +633,7 @@ MEVehicle::saveState(OutputDevice& out) {
         stop.write(out);
     }
     // save parameters
-    myParameter->writeParams(out);
+    XMLHelpers::writeParams(out, *myParameter);
     for (MSDevice* dev : myDevices) {
         dev->saveState(out);
     }
@@ -637,6 +666,9 @@ MEVehicle::loadState(const SUMOSAXAttributes& attrs, const SUMOTime offset) {
     bis >> myBlockTime;
     bis >> stopped;
     bis >> pastStops;
+    bis >> myWasJammed;
+    bis >> myEventIndex;
+    bis >> myUnqueuedEventTime;
     myDepartPos /= 1000.; // was stored as mm
 
     if (attrs.hasAttribute(SUMO_ATTR_ARRIVALPOS_RANDOMIZED)) {
@@ -673,14 +705,14 @@ MEVehicle::loadState(const SUMOSAXAttributes& attrs, const SUMOTime offset) {
             }
             setSegment(seg, queIndex);
             if (queIndex == MESegment::PARKING_QUEUE) {
-                MSGlobals::gMesoNet->addLeaderCar(this, nullptr);
+                MSGlobals::gMesoNet->addLeaderCar(this, nullptr, true);
                 getCurrentEdge()->getLanes()[0]->addParking(this);
             }
         } else {
             // on teleport
             setSegment(nullptr, 0);
             assert(myEventTime != SUMOTime_MIN);
-            MSGlobals::gMesoNet->addLeaderCar(this, nullptr);
+            MSGlobals::gMesoNet->addLeaderCar(this, nullptr, true);
         }
         // see MSBaseVehicle constructor
         if (myParameter->wasSet(VEHPARS_FORCE_REROUTE)) {
@@ -689,6 +721,9 @@ MEVehicle::loadState(const SUMOSAXAttributes& attrs, const SUMOTime offset) {
     }
     if (myBlockTime != SUMOTime_MAX) {
         myBlockTime -= offset;
+    }
+    if (myUnqueuedEventTime != SUMOTime_MIN) {
+        myUnqueuedEventTime -= offset;
     }
     std::istringstream dis(attrs.getString(SUMO_ATTR_DISTANCE));
     dis >> myOdometer >> myNumberReroutes;

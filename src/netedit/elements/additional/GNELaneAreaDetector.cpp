@@ -19,6 +19,8 @@
 /****************************************************************************/
 #include <config.h>
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/GNENet.h>
 #include <netedit/GNESegment.h>
 #include <netedit/GNETagProperties.h>
@@ -31,6 +33,10 @@
 // member method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNELaneAreaDetector::GNELaneAreaDetector(SumoXMLTag tag, GNENet* net) :
     GNEDetector(net, tag),
     myMoveElementLaneDouble(new GNEMoveElementLaneDouble(this, SUMO_ATTR_POSITION, myStartPosOverLane,
@@ -75,6 +81,9 @@ GNELaneAreaDetector::GNELaneAreaDetector(const std::string& id, GNENet* net, Fil
     // set parents
     setParents<GNELane*>(lanes);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNELaneAreaDetector::~GNELaneAreaDetector() {
@@ -120,7 +129,7 @@ GNELaneAreaDetector::writeAdditional(OutputDevice& device) const {
         device.writeAttr(SUMO_ATTR_SHOW_DETECTOR, myShow);
     }
     // write parameters (Always after children to avoid problems with additionals.xsd)
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     device.closeTag();
 }
 
@@ -306,7 +315,7 @@ GNELaneAreaDetector::drawJunctionPartialGL(const GUIVisualizationSettings& s, co
         // get detail level
         const auto d = s.getDetailLevel(E2Exaggeration);
         // get flag for show only contour
-        const bool onlyContour = myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork() ? myNet->getViewNet()->getNetworkViewOptions().showConnections() : false;
+        const bool onlyContour = myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork() ? myNet->getViewNet()->getNetworkViewOptions().showConnections(nullptr) : false;
         // check if connection to next lane exist
         const bool connectionExist = segment->getPreviousLane()->getLane2laneConnections().exist(segment->getNextLane());
         // get geometry
@@ -412,7 +421,7 @@ GNELaneAreaDetector::isValid(SumoXMLAttr key, const std::string& value) {
             return canParse<double>(value);
         case SUMO_ATTR_TLID:
             // temporal
-            return SUMOXMLDefinitions::isValidNetID(value);
+            return StringUtils::isValidNetID(value);
         case SUMO_ATTR_LENGTH:
             return (canParse<double>(value) && (parse<double>(value) >= 0));
         case SUMO_ATTR_HALTING_TIME_THRESHOLD:
@@ -480,7 +489,7 @@ GNELaneAreaDetector::drawE2PartialLane(const GUIVisualizationSettings& s, const 
     const RGBColor E2Color = drawUsingSelectColor() ? s.colorSettings.selectedAdditionalColor : s.detectorSettings.E2Color;
     // push layer matrix
     GLHelper::pushMatrix();
-    // Start with the drawing of the area traslating matrix to origin
+    // Start with the drawing of the area translating matrix to origin
     glTranslated(0, 0, getType() + offsetFront);
     // Set color
     GLHelper::setColor(E2Color);
@@ -518,7 +527,7 @@ GNELaneAreaDetector::drawE2PartialLane(const GUIVisualizationSettings& s, const 
         const double rot = s.getTextAngle((geometry.getShape().rotationDegreeAtOffset(middlePoint) * -1) + 90);
         // Start pushing matrix
         GLHelper::pushMatrix();
-        // Traslate to position
+        // Translate to position
         glTranslated(pos.x(), pos.y(), getType() + offsetFront + 0.1);
         // rotate
         glRotated(rot, 0, 0, 1);
@@ -543,7 +552,7 @@ GNELaneAreaDetector::drawE2PartialJunction(const GUIVisualizationSettings& s, co
     const double width = s.detectorSettings.E2Width * exaggeration * (invalid ? 0.5 : 1);
     // Add a draw matrix
     GLHelper::pushMatrix();
-    // Start with the drawing of the area traslating matrix to origin
+    // Start with the drawing of the area translating matrix to origin
     glTranslated(0, 0, getType() + offsetFront);
     // Set color of the base
     if (drawUsingSelectColor()) {

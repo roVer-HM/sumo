@@ -24,6 +24,7 @@
 
 #include <utils/common/MsgHandler.h>
 #include <utils/common/FileHelpers.h>
+#include <utils/common/RandHelper.h>
 #include <utils/options/OptionsCont.h>
 #include <utils/vehicle/SUMOVTypeParameter.h>
 #include <utils/vehicle/SUMOVehicleParserHelper.h>
@@ -31,6 +32,10 @@
 
 #include "SUMORouteHandler.h"
 
+// ===========================================================================
+// static members
+// ===========================================================================
+SumoRNG SUMORouteHandler::myParsingRNG("routehandler");
 
 // ===========================================================================
 // method definitions
@@ -44,6 +49,7 @@ SUMORouteHandler::SUMORouteHandler(const std::string& file, const std::string& e
     myActiveRouteColor(nullptr),
     myCurrentCosts(0.),
     myCurrentVType(nullptr),
+    myCurrentVTypeProbability(-1),
     myBeginDefault(OptionsCont::getOptions().exists("begin") ? string2time(OptionsCont::getOptions().getString("begin")) : 0),
     myEndDefault(OptionsCont::getOptions().exists("end") ? string2time(OptionsCont::getOptions().getString("end")) : -1),
     myFirstDepart(-1),
@@ -143,7 +149,13 @@ SUMORouteHandler::myStartElement(int element, const SUMOSAXAttributes& attrs) {
                 myCurrentVType = nullptr;
             }
             // create a new vType
-            myCurrentVType = SUMOVehicleParserHelper::beginVTypeParsing(attrs, myHardFail, getFileName());
+            if (attrs.hasAttribute(SUMO_ATTR_REFID) && !attrs.hasAttribute(SUMO_ATTR_ID)) {
+                bool ok = true;
+                myCurrentVTypeRef = attrs.get<std::string>(SUMO_ATTR_REFID, nullptr, ok);
+                myCurrentVTypeProbability = attrs.getOpt<double>(SUMO_ATTR_PROB, myCurrentVTypeRef.c_str(), ok, -1);
+            } else {
+                myCurrentVType = SUMOVehicleParserHelper::beginVTypeParsing(attrs, myHardFail, getFileName(), getVTypeParameter(attrs.getStringSecure(SUMO_ATTR_REFID, "")));
+            }
             myParamStack.push_back(myCurrentVType);
             break;
         case SUMO_TAG_VTYPE_DISTRIBUTION:
@@ -228,8 +240,12 @@ SUMORouteHandler::myEndElement(int element) {
             break;
         case SUMO_TAG_VTYPE:
             closeVType();
-            delete myCurrentVType;
+            if (myCurrentVTypeRef.empty()) {
+                delete myCurrentVType;
+            }
             myCurrentVType = nullptr;
+            myCurrentVTypeRef = "";
+            myCurrentVTypeProbability = -1;
             myParamStack.pop_back();
             break;
         case SUMO_TAG_PERSON:
@@ -376,7 +392,11 @@ SUMORouteHandler::addParam(const SUMOSAXAttributes& attrs) {
         }
         // add parameter in current created element
         if (!myParamStack.empty()) {
-            myParamStack.back()->setParameter(key, val);
+            if (!myCurrentVTypeRef.empty() && myParamStack.back() == myCurrentVType) {
+                WRITE_WARNINGF(TL("Ignoring param for referenced vType %"), myCurrentVType->id);
+            } else {
+                myParamStack.back()->setParameter(key, val);
+            }
         }
     }
 }
@@ -498,7 +518,16 @@ SUMORouteHandler::parseStop(SUMOVehicleParameter::Stop& stop, const SUMOSAXAttri
     }
     SUMOVehicleParameter::parseStopTriggers(triggers, expectTrigger, stop);
     stop.arrival = attrs.getOptSUMOTimeReporting(SUMO_ATTR_ARRIVAL, nullptr, ok, -1);
-    stop.duration = attrs.getOptSUMOTimeReporting(SUMO_ATTR_DURATION, nullptr, ok, -1);
+    if (attrs.hasAttribute(SUMO_ATTR_DURATION)) {
+        const std::string durationStr = attrs.get<std::string>(SUMO_ATTR_DURATION, nullptr, ok);
+        std::string error;
+        if (!Distribution_Parameterized::isValidDescription(durationStr, error)) {
+            errorOutput->inform(TLF("Invalid duration for a stop% (%).", errorSuffix, error));
+            return false;
+        }
+        stop.durationDist = Distribution_Parameterized(durationStr);
+        stop.duration = TIME2STEPS(stop.durationDist.sample(&myParsingRNG));
+    }
     stop.until = attrs.getOptSUMOTimeReporting(SUMO_ATTR_UNTIL, nullptr, ok, -1);
     if (!expectTrigger && (!ok || (stop.duration < 0 && stop.until < 0 && stop.speed == 0))) {
         errorOutput->inform(TLF("Invalid duration or end time is given for a stop%.", errorSuffix));

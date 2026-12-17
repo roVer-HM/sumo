@@ -108,8 +108,11 @@
 #include "icons/green_edge.xpm"
 #include "icons/yellow_edge.xpm"
 #include "icons/green_vehicle.xpm"
+#include "icons/green_vehicle_meso.xpm"
 #include "icons/yellow_vehicle.xpm"
 #include "icons/green_person.xpm"
+#include "icons/green_person_non_interacting.xpm"
+#include "icons/green_person_jupedsim.xpm"
 #include "icons/yellow_person.xpm"
 
 #include "icons/teleport.xpm"
@@ -189,20 +192,19 @@
 #include "icons/computepathmanager.xpm"
 
 #include "icons/checkboxes/checkbox_applytoallphases.xpm"
-#include "icons/checkboxes/checkbox_mergeautomatically.xpm"
 #include "icons/checkboxes/checkbox_autoselectjunctions.xpm"
 #include "icons/checkboxes/checkbox_bubbles.xpm"
 #include "icons/checkboxes/checkbox_chain.xpm"
+#include "icons/checkboxes/checkbox_drawfilledwalkingareas.xpm"
+#include "icons/checkboxes/checkbox_drawjunctionshapes.xpm"
 #include "icons/checkboxes/checkbox_elevation.xpm"
 #include "icons/checkboxes/checkbox_grid.xpm"
-#include "icons/checkboxes/checkbox_drawjunctionshapes.xpm"
 #include "icons/checkboxes/checkbox_hideconnections.xpm"
-#include "icons/checkboxes/checkbox_showsubadditionals.xpm"
-#include "icons/checkboxes/checkbox_showtazelements.xpm"
 #include "icons/checkboxes/checkbox_hidenoninspecteddemandelements.xpm"
 #include "icons/checkboxes/checkbox_hideshapes.xpm"
 #include "icons/checkboxes/checkbox_lockcontainer.xpm"
 #include "icons/checkboxes/checkbox_lockperson.xpm"
+#include "icons/checkboxes/checkbox_mergeautomatically.xpm"
 #include "icons/checkboxes/checkbox_selectededges.xpm"
 #include "icons/checkboxes/checkbox_showadditionals.xpm"
 #include "icons/checkboxes/checkbox_showconnections.xpm"
@@ -210,7 +212,10 @@
 #include "icons/checkboxes/checkbox_showdemandelements.xpm"
 #include "icons/checkboxes/checkbox_showoverlappedroutes.xpm"
 #include "icons/checkboxes/checkbox_showpersonplans.xpm"
+#include "icons/checkboxes/checkbox_showpolygonsymbols.xpm"
 #include "icons/checkboxes/checkbox_showshapes.xpm"
+#include "icons/checkboxes/checkbox_showsubadditionals.xpm"
+#include "icons/checkboxes/checkbox_showtazelements.xpm"
 #include "icons/checkboxes/checkbox_showtrips.xpm"
 #include "icons/checkboxes/checkbox_spreadvehicle.xpm"
 #include "icons/checkboxes/checkbox_tazdrawfill.xpm"
@@ -502,6 +507,7 @@
 
 #include "icons/vshapes/vshape_pedestrian.xpm"
 #include "icons/vshapes/vshape_bicycle.xpm"
+#include "icons/vshapes/vshape_bicycle_cargo.xpm"
 #include "icons/vshapes/vshape_moped.xpm"
 #include "icons/vshapes/vshape_motorcycle.xpm"
 #include "icons/vshapes/vshape_passenger.xpm"
@@ -530,6 +536,9 @@
 #include "icons/vshapes/vshape_rickshaw.xpm"
 #include "icons/vshapes/vshape_scooter.xpm"
 #include "icons/vshapes/vshape_aircraft.xpm"
+#include "icons/vshapes/vshape_drone.xpm"
+#include "icons/vshapes/vshape_wheelchair.xpm"
+#include "icons/vshapes/vshape_cable_car.xpm"
 #include "icons/vshapes/vshape_unknown.xpm"
 
 #include "icons/accept.xpm"
@@ -550,6 +559,7 @@
 #include "icons/question_small.xpm"
 #include "icons/warning_large.xpm"
 #include "icons/warning_small.xpm"
+#include "icons/news.xpm"
 
 #include "icons/grid.xpm"
 #include "icons/grid1.xpm"
@@ -703,7 +713,10 @@ GUIIconSubSys::GUIIconSubSys(FXApp* a) {
     myIcons[GUIIcon::GREENCONTAINER] = new FXXPMIcon(a, green_container_xpm);
     myIcons[GUIIcon::GREENEDGE] = new FXXPMIcon(a, green_edge_xpm);
     myIcons[GUIIcon::GREENVEHICLE] = new FXXPMIcon(a, green_vehicle_xpm);
+    myIcons[GUIIcon::GREEN_VEHICLE_MESO] = new FXXPMIcon(a, green_vehicle_meso_xpm);
     myIcons[GUIIcon::GREENPERSON] = new FXXPMIcon(a, green_person_xpm);
+    myIcons[GUIIcon::GREEN_PERSON_NON_INTERACTING] = new FXXPMIcon(a, green_person_non_interacting_xpm);
+    myIcons[GUIIcon::GREEN_PERSON_JUPEDSIM] = new FXXPMIcon(a, green_person_jupedsim_xpm);
     myIcons[GUIIcon::YELLOWCONTAINER] = new FXXPMIcon(a, yellow_container_xpm);
     myIcons[GUIIcon::YELLOWEDGE] = new FXXPMIcon(a, yellow_edge_xpm);
     myIcons[GUIIcon::YELLOWVEHICLE] = new FXXPMIcon(a, yellow_vehicle_xpm);
@@ -789,6 +802,8 @@ GUIIconSubSys::GUIIconSubSys(FXApp* a) {
     myIcons[GUIIcon::NETWORKMODE_CHECKBOX_SHOWSUBADDITIONALS] = new FXXPMIcon(a, checkbox_showsubadditionals_xpm);
     myIcons[GUIIcon::NETWORKMODE_CHECKBOX_SHOWTAZELEMENTS] = new FXXPMIcon(a, checkbox_showtazelements_xpm);
     myIcons[GUIIcon::NETWORKMODE_CHECKBOX_APPLYTOALLPHASES] = new FXXPMIcon(a, checkbox_applytoallphases_xpm);
+    myIcons[GUIIcon::NETWORKMODE_CHECKBOX_SHOWPOLYGONSYMBOLS] = new FXXPMIcon(a, checkbox_showpolygonsymbols_xpm);
+    myIcons[GUIIcon::NETWORKMODE_CHECKBOX_DRAWFILLEDWALKINGAREAS] = new FXXPMIcon(a, checkbox_drawfilledwalkingareas_xpm);
 
     myIcons[GUIIcon::DEMANDMODE_CHECKBOX_HIDESHAPES] = new FXXPMIcon(a, checkbox_hideshapes_xpm);
     myIcons[GUIIcon::DEMANDMODE_CHECKBOX_SHOWTRIPS] = new FXXPMIcon(a, checkbox_showtrips_xpm);
@@ -1081,6 +1096,7 @@ GUIIconSubSys::GUIIconSubSys(FXApp* a) {
 
     myIcons[GUIIcon::VSHAPE_PEDESTRIAN] = new FXXPMIcon(a, vshape_pedestrian_xpm);
     myIcons[GUIIcon::VSHAPE_BICYCLE] = new FXXPMIcon(a, vshape_bicycle_xpm);
+    myIcons[GUIIcon::VSHAPE_BICYCLE_CARGO] = new FXXPMIcon(a, vshape_bicycle_cargo_xpm);
     myIcons[GUIIcon::VSHAPE_MOPED] = new FXXPMIcon(a, vshape_moped_xpm);
     myIcons[GUIIcon::VSHAPE_MOTORCYCLE] = new FXXPMIcon(a, vshape_motorcycle_xpm);
     myIcons[GUIIcon::VSHAPE_PASSENGER] = new FXXPMIcon(a, vshape_passenger_xpm);
@@ -1108,6 +1124,9 @@ GUIIconSubSys::GUIIconSubSys(FXApp* a) {
     myIcons[GUIIcon::VSHAPE_POLICE] = new FXXPMIcon(a, vshape_police_xpm);
     myIcons[GUIIcon::VSHAPE_RICKSHAW] = new FXXPMIcon(a, vshape_rickshaw_xpm);
     myIcons[GUIIcon::VSHAPE_AIRCRAFT] = new FXXPMIcon(a, vshape_aircraft_xpm);
+    myIcons[GUIIcon::VSHAPE_DRONE] = new FXXPMIcon(a, vshape_drone_xpm);
+    myIcons[GUIIcon::VSHAPE_WHEELCHAIR] = new FXXPMIcon(a, vshape_wheelchair_xpm);
+    myIcons[GUIIcon::VSHAPE_CABLE_CAR] = new FXXPMIcon(a, vshape_cable_car_xpm);
     myIcons[GUIIcon::VSHAPE_SCOOTER] = new FXXPMIcon(a, vshape_scooter_xpm);
     myIcons[GUIIcon::VSHAPE_UNKNOWN] = new FXXPMIcon(a, vshape_unknown_xpm);
 
@@ -1130,6 +1149,7 @@ GUIIconSubSys::GUIIconSubSys(FXApp* a) {
     myIcons[GUIIcon::QUESTION_SMALL] = new FXXPMIcon(a, question_small_xpm);
     myIcons[GUIIcon::WARNING_LARGE] = new FXXPMIcon(a, warning_large_xpm);
     myIcons[GUIIcon::WARNING_SMALL] = new FXXPMIcon(a, warning_small_xpm);
+    myIcons[GUIIcon::NEWS] = new FXXPMIcon(a, news_xpm);
 
     myIcons[GUIIcon::GRID] = new FXXPMIcon(a, grid_xpm);
     myIcons[GUIIcon::GRID1] = new FXXPMIcon(a, grid1_xpm);

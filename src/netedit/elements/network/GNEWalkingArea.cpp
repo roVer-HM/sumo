@@ -203,7 +203,7 @@ GNEWalkingArea::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
     // build common options
-    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected);
+    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork(), true);
     // check if we're in supermode network
     if (myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork()) {
         // create menu commands
@@ -376,7 +376,7 @@ GNEWalkingArea::drawInContourMode() const {
     } else if (modes.networkEditMode == NetworkEditMode::NETWORK_CONNECT) {
         return true;
     } else {
-        return false;
+        return !myNet->getViewNet()->getNetworkViewOptions().drawFilledWalkingAreas();
     }
 }
 
@@ -396,7 +396,7 @@ GNEWalkingArea::drawTesselatedWalkingArea(const GUIVisualizationSettings& s, con
         // draw geometry points
         GUIGeometry::drawGeometryPoints(d, myTesselation.getShape(), GLHelper::getColor().changedBrightness(-32),
                                         s.neteditSizeSettings.crossingGeometryPointRadius, 1,
-                                        myNet->getViewNet()->getNetworkViewOptions().editingElevation());
+                                        true, myNet->getViewNet()->getNetworkViewOptions().editingElevation());
     }
 }
 

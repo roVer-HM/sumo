@@ -18,6 +18,8 @@
 // A lane area vehicles can halt at (GNE version)
 /****************************************************************************/
 
+#include <utils/sysframe/XMLHelpers.h>
+
 #include <netedit/changes/GNEChange_Attribute.h>
 #include <netedit/elements/moving/GNEMoveElementViewResizable.h>
 #include <netedit/GNENet.h>
@@ -30,6 +32,10 @@
 // method definitions
 // ===========================================================================
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4355) // mask warning about "this" in initializers
+#endif
 GNEParkingSpace::GNEParkingSpace(GNENet* net) :
     GNEAdditional(net, SUMO_TAG_PARKING_SPACE),
     myMoveElementViewResizable(new GNEMoveElementViewResizable(this, GNEMoveElementView::AttributesFormat::CARTESIAN,
@@ -57,6 +63,9 @@ GNEParkingSpace::GNEParkingSpace(GNEAdditional* parkingAreaParent, const Positio
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 
 GNEParkingSpace::~GNEParkingSpace() {
@@ -103,7 +112,7 @@ GNEParkingSpace::writeAdditional(OutputDevice& device) const {
         device.writeAttr(SUMO_ATTR_SLOPE, mySlope);
     }
     // write parameters (Always after children to avoid problems with additionals.xsd)
-    writeParams(device);
+    XMLHelpers::writeParams(device, *this);
     device.closeTag();
 }
 
@@ -345,7 +354,7 @@ bool
 GNEParkingSpace::isValid(SumoXMLAttr key, const std::string& value) {
     switch (key) {
         case SUMO_ATTR_NAME:
-            return SUMOXMLDefinitions::isValidAttribute(value);
+            return StringUtils::isValidAttribute(value);
         case SUMO_ATTR_WIDTH:
             return value.empty() || (canParse<double>(value) && (parse<double>(value) > 0));
         case SUMO_ATTR_LENGTH:
@@ -402,7 +411,7 @@ GNEParkingSpace::drawSpace(const GUIVisualizationSettings& s, const GUIVisualiza
     shapeLengthInner.scaleAbsolute(-0.1);
     // draw intern
     if (d <= GUIVisualizationSettings::Detail::AdditionalDetails) {
-        // Traslate to front
+        // Translate to front
         glTranslated(0, 0, 0.1);
         // set base color
         GLHelper::setColor(drawUsingSelectColor() ? s.colorSettings.selectedAdditionalColor : s.colorSettings.parkingSpaceColor);

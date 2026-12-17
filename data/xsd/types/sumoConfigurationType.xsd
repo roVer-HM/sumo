@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- generated on 2026-06-24T21:27:02.744287+01:00 by Eclipse SUMO sumo v1_27_0+0344-274e100a87e
+<!-- generated on 2026-12-02T20:52:10.684693+01:00 by Eclipse SUMO sumo v1_28_0+1048-adc5a290b7b9
 -->
 
 <xsd:schema elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -11,6 +11,7 @@
             <xsd:element name="time" type="sumotimeTopicType" minOccurs="0"/>
             <xsd:element name="processing" type="sumoprocessingTopicType" minOccurs="0"/>
             <xsd:element name="routing" type="sumoroutingTopicType" minOccurs="0"/>
+            <xsd:element name="persons" type="sumopersonsTopicType" minOccurs="0"/>
             <xsd:element name="report" type="sumoreportTopicType" minOccurs="0"/>
             <xsd:element name="emissions" type="sumoemissionsTopicType" minOccurs="0"/>
             <xsd:element name="communication" type="sumocommunicationTopicType" minOccurs="0"/>
@@ -39,7 +40,9 @@
         <xsd:all>
             <xsd:element name="net-file" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="route-files" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="ignore.routeelements" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="additional-files" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="ignore.additionalelements" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="weight-files" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="weight-attribute" type="strOptionType" minOccurs="0"/>
             <xsd:element name="load-state" type="fileOptionType" minOccurs="0"/>
@@ -99,6 +102,10 @@
             <xsd:element name="full-output" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="queue-output" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="queue-output.period" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="queue-output.aggregation" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="queue-output.speed-threshold" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="queue-output.percentile" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="queue-output.skip-empty" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="vtk-output" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="amitran-output" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="summary-output" type="fileOptionType" minOccurs="0"/>
@@ -182,7 +189,6 @@
             <xsd:element name="collision.mingap-factor" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="keep-after-arrival" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="max-num-vehicles" type="intOptionType" minOccurs="0"/>
-            <xsd:element name="max-num-persons" type="intOptionType" minOccurs="0"/>
             <xsd:element name="max-num-teleports" type="intOptionType" minOccurs="0"/>
             <xsd:element name="scale" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="scale-suffix" type="strOptionType" minOccurs="0"/>
@@ -192,7 +198,6 @@
             <xsd:element name="time-to-teleport.disconnected" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="time-to-teleport.remove" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="time-to-teleport.remove-constraint" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="time-to-teleport.ride" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="time-to-teleport.bidi" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="time-to-teleport.railsignal-deadlock" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="waiting-time-memory" type="timeOptionType" minOccurs="0"/>
@@ -216,6 +221,7 @@
             <xsd:element name="railsignal.moving-block.max-dist" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="railsignal.max-block-length" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="railsignal.default-classes" type="strArrayOptionType" minOccurs="0"/>
+            <xsd:element name="slope-centered" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="time-to-impatience" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="default.departspeed" type="strOptionType" minOccurs="0"/>
             <xsd:element name="default.departlane" type="strOptionType" minOccurs="0"/>
@@ -230,6 +236,62 @@
             <xsd:element name="parking.maneuver" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="use-stop-ended" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="use-stop-started" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="mapmatch.distance" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="mapmatch.junctions" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="mapmatch.taz" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="weights.turnaround-penalty" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="weights.reversal-penalty" type="floatOptionType" minOccurs="0"/>
+        </xsd:all>
+    </xsd:complexType>
+
+    <xsd:complexType name="sumoroutingTopicType">
+        <xsd:all>
+            <xsd:element name="routing-algorithm" type="strOptionType" minOccurs="0"/>
+            <xsd:element name="weights.random-factor" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="weights.random-factor.dynamic" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="weights.minor-penalty" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="weights.tls-penalty" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="weights.priority-factor" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="weights.separate-turns" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="astar.all-distances" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="astar.landmark-distances" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="railway.max-train-length" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="replay-rerouting" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.probability" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.explicit" type="strArrayOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.deterministic" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.period" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.pre-period" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.adaptation-weight" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.adaptation-steps" type="intOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.adaptation-interval" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.cch-update-threshold.factor" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.cch-update-threshold.constant" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.cch-ensemble" type="intOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.threshold.factor" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.threshold.constant" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.invalidation" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.with-taz" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.mode" type="strOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.init-with-loaded-weights" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.threads" type="intOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.synchronize" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.railsignal" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.bike-speeds" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="device.rerouting.output" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="person-device.rerouting.probability" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="person-device.rerouting.explicit" type="strArrayOptionType" minOccurs="0"/>
+            <xsd:element name="person-device.rerouting.deterministic" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="person-device.rerouting.period" type="timeOptionType" minOccurs="0"/>
+            <xsd:element name="person-device.rerouting.mode" type="strOptionType" minOccurs="0"/>
+            <xsd:element name="person-device.rerouting.scope" type="strOptionType" minOccurs="0"/>
+        </xsd:all>
+    </xsd:complexType>
+
+    <xsd:complexType name="sumopersonsTopicType">
+        <xsd:all>
+            <xsd:element name="max-num-persons" type="intOptionType" minOccurs="0"/>
+            <xsd:element name="time-to-teleport.ride" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="pedestrian.model" type="strOptionType" minOccurs="0"/>
             <xsd:element name="pedestrian.timegap-crossing" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="pedestrian.striping.stripe-width" type="floatOptionType" minOccurs="0"/>
@@ -251,60 +313,16 @@
             <xsd:element name="pedestrian.jupedsim.range-neighbor-repulsion" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="pedestrian.jupedsim.strength-geometry-repulsion" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="pedestrian.jupedsim.range-geometry-repulsion" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="pedestrian.jupedsim.address" type="strOptionType" minOccurs="0"/>
             <xsd:element name="ride.stop-tolerance" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="mapmatch.distance" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="mapmatch.junctions" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="mapmatch.taz" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="weights.turnaround-penalty" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="weights.reversal-penalty" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="persontrip.walk-opposite-factor" type="floatOptionType" minOccurs="0"/>
-        </xsd:all>
-    </xsd:complexType>
-
-    <xsd:complexType name="sumoroutingTopicType">
-        <xsd:all>
-            <xsd:element name="routing-algorithm" type="strOptionType" minOccurs="0"/>
-            <xsd:element name="weights.random-factor" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="weights.random-factor.dynamic" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="weights.minor-penalty" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="weights.tls-penalty" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="weights.priority-factor" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="weights.separate-turns" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="astar.all-distances" type="fileOptionType" minOccurs="0"/>
-            <xsd:element name="astar.landmark-distances" type="fileOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.walkfactor" type="floatOptionType" minOccurs="0"/>
+            <xsd:element name="persontrip.walk-opposite-factor" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.transfer.car-walk" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.transfer.taxi-walk" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.transfer.walk-taxi" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.default.group" type="strOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.taxi.waiting-time" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="persontrip.ride-public-line" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="railway.max-train-length" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="replay-rerouting" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.probability" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.explicit" type="strArrayOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.deterministic" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.period" type="timeOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.pre-period" type="timeOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.adaptation-weight" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.adaptation-steps" type="intOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.adaptation-interval" type="timeOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.threshold.factor" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.threshold.constant" type="timeOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.with-taz" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.mode" type="strOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.init-with-loaded-weights" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.threads" type="intOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.synchronize" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.railsignal" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.bike-speeds" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.rerouting.output" type="fileOptionType" minOccurs="0"/>
-            <xsd:element name="person-device.rerouting.probability" type="floatOptionType" minOccurs="0"/>
-            <xsd:element name="person-device.rerouting.explicit" type="strArrayOptionType" minOccurs="0"/>
-            <xsd:element name="person-device.rerouting.deterministic" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="person-device.rerouting.period" type="timeOptionType" minOccurs="0"/>
-            <xsd:element name="person-device.rerouting.mode" type="strOptionType" minOccurs="0"/>
-            <xsd:element name="person-device.rerouting.scope" type="strOptionType" minOccurs="0"/>
         </xsd:all>
     </xsd:complexType>
 
@@ -378,7 +396,6 @@
             <xsd:element name="device.stationfinder.radius" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="device.stationfinder.maxEuclideanDistance" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="device.stationfinder.repeat" type="timeOptionType" minOccurs="0"/>
-            <xsd:element name="device.stationfinder.maxChargePower" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="device.stationfinder.chargeType" type="strOptionType" minOccurs="0"/>
             <xsd:element name="device.stationfinder.waitForCharge" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="device.stationfinder.minOpportunityDuration" type="timeOptionType" minOccurs="0"/>
@@ -565,7 +582,8 @@
             <xsd:element name="device.fcd-replay.probability" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="device.fcd-replay.explicit" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="device.fcd-replay.deterministic" type="boolOptionType" minOccurs="0"/>
-            <xsd:element name="device.fcd-replay.file" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="device.fcd-replay.files" type="fileOptionType" minOccurs="0"/>
+            <xsd:element name="device.fcd-replay.consistency" type="strArrayOptionType" minOccurs="0"/>
         </xsd:all>
     </xsd:complexType>
 
@@ -579,6 +597,7 @@
     <xsd:complexType name="sumomesoscopicTopicType">
         <xsd:all>
             <xsd:element name="mesosim" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="meso-ltm" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="meso-edgelength" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="meso-tauff" type="timeOptionType" minOccurs="0"/>
             <xsd:element name="meso-taufj" type="timeOptionType" minOccurs="0"/>
@@ -587,6 +606,7 @@
             <xsd:element name="meso-jam-threshold" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="meso-multi-queue" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="meso-lane-queue" type="boolOptionType" minOccurs="0"/>
+            <xsd:element name="meso-lookahead" type="floatOptionType" minOccurs="0"/>
             <xsd:element name="meso-ignore-lanes-by-vclass" type="strArrayOptionType" minOccurs="0"/>
             <xsd:element name="meso-junction-control" type="boolOptionType" minOccurs="0"/>
             <xsd:element name="meso-junction-control.limited" type="boolOptionType" minOccurs="0"/>

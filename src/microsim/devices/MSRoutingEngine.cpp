@@ -26,11 +26,20 @@
 #include "MSRoutingEngine.h"
 #include <microsim/MSNet.h>
 #include <microsim/MSLane.h>
+#include <microsim/MSJunction.h>
 #include <microsim/MSEdge.h>
 #include <microsim/MSEdgeControl.h>
 #include <microsim/MSEventControl.h>
 #include <microsim/MSGlobals.h>
 #include <microsim/MSVehicleControl.h>
+#include <microsim/MSVehicleType.h>
+#include <microsim/MSVehicle.h>
+#include <microsim/MSRoute.h>
+#include <microsim/MSEdgeWeightsStorage.h>
+#include <mesosim/MEVehicle.h>
+#include <libsumo/TraCIConstants.h>
+#include <utils/vehicle/SUMOVehicleParameter.h>
+#include <set>
 #include <microsim/MSInsertionControl.h>
 #include <microsim/transportables/MSTransportable.h>
 #include <microsim/devices/MSDevice_Taxi.h>
@@ -44,6 +53,9 @@
 #include <utils/router/CHRouter.h>
 #include <utils/router/CHRouterWrapper.h>
 #include <utils/vehicle/SUMOVehicleParserHelper.h>
+#include <utils/router/CCHGraph.h>
+#include <utils/router/CCHMetricFamily.h>
+#include <utils/router/CCHRouter.h>
 
 //#define DEBUG_SEPARATE_TURNS
 #define DEBUG_COND(obj) (obj->isSelected())
@@ -65,6 +77,8 @@ SUMOTime MSRoutingEngine::myLastAdaptation = -1;
 bool MSRoutingEngine::myWithTaz;
 bool MSRoutingEngine::myBikeSpeeds;
 MSRouterProvider* MSRoutingEngine::myRouterProvider = nullptr;
+std::atomic<bool> MSRoutingEngine::myRouterReady(false);
+std::mutex MSRoutingEngine::myRouterInitLock;
 std::map<std::pair<const MSEdge*, const MSEdge*>, ConstMSRoutePtr> MSRoutingEngine::myCachedRoutes;
 double MSRoutingEngine::myPriorityFactor(0);
 double MSRoutingEngine::myMinEdgePriority(std::numeric_limits<double>::max());
@@ -76,6 +90,9 @@ SUMOAbstractRouter<MSEdge, SUMOVehicle>::Operation MSRoutingEngine::myEffortFunc
 #ifdef HAVE_FOX
 FXMutex MSRoutingEngine::myRouteCacheMutex;
 #endif
+MSCCHGraph* MSRoutingEngine::myCCHGraph = nullptr;
+MSCCHMetricFamily* MSRoutingEngine::myCCHLive = nullptr;
+MSCCHMetricFamily* MSRoutingEngine::myCCHFreeflow = nullptr;
 
 
 // ===========================================================================
@@ -101,7 +118,7 @@ MSRoutingEngine::initWeightUpdate(SUMOTime lastAdaptation) {
         } else if (period > 0) {
             WRITE_WARNING(TL("Rerouting is useless if the edge weights do not get updated!"));
         }
-        OutputDevice::createDeviceByOption("device.rerouting.output", "weights", "meandata_file.xsd");
+        OptionsCont::createDeviceByOption("device.rerouting.output", "weights", "meandata_file.xsd");
     }
 }
 
@@ -147,7 +164,7 @@ MSRoutingEngine::initWeightConstants(const OptionsCont& oc) {
         }
     }
     myDynamicRandomness = oc.getBool("weights.random-factor.dynamic");
-    myHaveExtras = gRoutingPreferences || myPriorityFactor != 0 || gWeightsRandomFactor != 0;
+    myHaveExtras = gRoutingPreferences || myPriorityFactor != 0 || gWeightsRandomFactor != 1;
 }
 
 
@@ -226,9 +243,15 @@ MSRoutingEngine::adaptEdgeEfforts(SUMOTime currentTime) {
     if (MSNet::getInstance()->getVehicleControl().getDepartedVehicleNo() == 0) {
         return myAdaptationInterval;
     }
-    myCachedRoutes.clear();
+    {
+#ifdef HAVE_FOX
+        FXMutexLock lock(myRouteCacheMutex);
+#endif
+        myCachedRoutes.clear();
+    }
     const MSEdgeVector& edges = MSNet::getInstance()->getEdgeControl().getEdges();
     const double newWeightFactor = (double)(1. - myAdaptationWeight);
+    bool cchEdgeMoved = false;
     for (const MSEdge* const e : edges) {
         if (e->isDelayed()) {
             const int id = e->getNumericalID();
@@ -246,6 +269,7 @@ MSRoutingEngine::adaptEdgeEfforts(SUMOTime currentTime) {
                           << "\n";
             }
 #endif
+            const double oldSmoothedSpeed = myEdgeSpeeds[id];
             if (myAdaptationSteps > 0) {
                 // moving average
                 myEdgeSpeeds[id] += (currSpeed - myPastEdgeSpeeds[id][myAdaptationStepsIndex]) / myAdaptationSteps;
@@ -267,14 +291,30 @@ MSRoutingEngine::adaptEdgeEfforts(SUMOTime currentTime) {
                     }
                 }
             }
+            // sparse CCH re-customization: remember which edges actually
+            // moved; the update deadband is applied at the customize barrier
+            if (myCCHLive != nullptr && myEdgeSpeeds[id] != oldSmoothedSpeed) {
+                myCCHLive->markDirty(e);
+                cchEdgeMoved = true;
+            }
         }
     }
     if (myAdaptationSteps > 0) {
         myAdaptationStepsIndex = (myAdaptationStepsIndex + 1) % myAdaptationSteps;
     }
     myLastAdaptation = currentTime;
+    // The device's CCH customization barrier: re-customize the metrics from
+    // the freshly updated speed tables and publish (double-buffered). Runs
+    // on the main thread after the speed update; no worker query is in
+    // flight at this point. The family skips quiet barriers and runs that
+    // never route (see CCHMetricFamily::atBarrier: measured on Lausanne, the
+    // unconditional per-tick customize was 80% of meso wall time at
+    // adaptation-interval 2, and ran even with rerouting probability 0).
+    if (myCCHLive != nullptr) {
+        myCCHLive->atBarrier(STEPS2TIME(currentTime), cchEdgeMoved);
+    }
     if (OptionsCont::getOptions().isSet("device.rerouting.output")) {
-        OutputDevice& dev = OutputDevice::getDeviceByOption("device.rerouting.output");
+        OutputDevice& dev = OptionsCont::getDeviceByOption("device.rerouting.output");
         dev.openTag(SUMO_TAG_INTERVAL);
         dev.writeAttr(SUMO_ATTR_ID, "device.rerouting");
         dev.writeAttr(SUMO_ATTR_BEGIN, STEPS2TIME(currentTime));
@@ -292,6 +332,176 @@ MSRoutingEngine::adaptEdgeEfforts(SUMOTime currentTime) {
         dev.closeTag();
     }
     return myAdaptationInterval;
+}
+
+
+MSCCHGraph*
+MSRoutingEngine::ensureCCHGraph() {
+    if (myCCHGraph == nullptr) {
+        myCCHGraph = new MSCCHGraph(MSEdge::getAllEdges());  // union topology; class masks prime at first fill
+    }
+    return myCCHGraph;
+}
+
+
+void
+MSRoutingEngine::initCCH() {
+    if (myCCHLive != nullptr) {
+        return;  // device-side state built once (the graph alone may already
+        // exist for MSNet's free-flow router)
+    }
+    // One LIVE metric per vehicle TYPE known when routing starts (see
+    // utils/router/CCHMetricFamily.h for the keying and buffer semantics).
+    // All types share ONE CCH topology (the union); route files stream, so
+    // types appearing later register through the family's wanted list and
+    // get their metric at the next customization barrier.
+    buildCCHLive();
+    std::vector<std::string> vtypeIDs;
+    MSNet::getInstance()->getVehicleControl().insertVTypeIDs(vtypeIDs);
+    for (const std::string& id : vtypeIDs) {
+        if (MSNet::getInstance()->getVehicleControl().hasVTypeDistribution(id)) {
+            // the members are in the list as well, resolving the distribution would draw from the default RNG
+            continue;
+        }
+        const MSVehicleType* vt = MSNet::getInstance()->getVehicleControl().getVType(id, nullptr, true);
+        if (vt != nullptr && !vt->isVehicleSpecific()) {
+            myCCHLive->seedKey(vt);
+        }
+    }
+    // publish initial metrics so the first queries succeed
+    myCCHLive->customize(STEPS2TIME(MSNet::getInstance()->getCurrentTimeStep()));
+}
+
+
+void
+MSRoutingEngine::buildCCHLive() {
+    ensureCCHGraph();
+    const OptionsCont& oc = OptionsCont::getOptions();
+    myCCHLive = new MSCCHMetricFamily(
+        myCCHGraph, myEffortFunc, &MSRoutingEngine::getEffort,
+        oc.getFloat("device.rerouting.cch-update-threshold.factor"),
+        STEPS2TIME(string2time(oc.getString("device.rerouting.cch-update-threshold.constant"))),
+        &MSRoutingEngine::buildCCHRefVehicle,
+        oc.getInt("device.rerouting.cch-ensemble"));
+}
+
+
+MSCCHMetricFamily*
+MSRoutingEngine::getLoadedCCH() {
+    const OptionsCont& oc = OptionsCont::getOptions();
+    if (myCCHLive == nullptr && oc.getString("routing-algorithm") == "CCH") {
+        // restored before the first routing: fill with the effort initRouter will choose
+        myEffortFunc = ((myHaveExtras || oc.getBool("device.rerouting.bike-speeds")) ? &MSRoutingEngine::getEffortExtra : &MSRoutingEngine::getEffort);
+        buildCCHLive();
+    }
+    return myCCHLive;
+}
+
+
+SUMOVehicle*
+MSRoutingEngine::buildCCHRefVehicle(const MSVehicleType* type, int slot) {
+    // The effort-reference vehicle: constructed DIRECTLY (what buildVehicle
+    // does minus initVehicle), so it is never counted in the vehicle
+    // statistics, never given devices and never inserted -- it exists only
+    // so every metric fill evaluates the same reference. The mean speed
+    // factor makes it deterministic (the findRoute precedent) and the fixed
+    // id makes the frozen weights.random-factor realization reproducible
+    // (the random seed is a hash of the id).
+    SUMOVehicleParameter* pars = new SUMOVehicleParameter();
+    // slot 0 keeps the historical id (and with it the frozen random-factor
+    // realization); ensemble slots differ only in the id, which seeds their
+    // own realization -- see CCHMetricFamily::RefVehicleFactory
+    pars->id = "cchRef:" + type->getID() + (slot == 0 ? "" : ":" + toString(slot));
+    const MSEdge* refEdge = nullptr;
+    for (const MSEdge* e : MSEdge::getAllEdges()) {
+        if (!e->isInternal() && !e->isTazConnector()) {
+            refEdge = e;
+            break;
+        }
+    }
+    ConstMSRoutePtr route = std::make_shared<MSRoute>(pars->id, ConstMSEdgeVector({refEdge}), false, nullptr, StopParVector());
+    if (MSGlobals::gUseMesoSim) {
+        return new MEVehicle(pars, route, const_cast<MSVehicleType*>(type),
+                             type->getSpeedFactor().getParameter(0));
+    }
+    return new MSVehicle(pars, route, const_cast<MSVehicleType*>(type),
+                         type->getSpeedFactor().getParameter(0));
+}
+
+
+void
+MSRoutingEngine::invalidateCCHEdge(const MSEdge* e) {
+    if (myCCHGraph == nullptr) {
+        return;
+    }
+    // the primed connection masks reflect the OLD successor lists; the next
+    // fill of either family re-primes from the live ones. Safe to do right
+    // here: masks are only read at fill time, and every fill runs on the
+    // main thread (the device barrier, the free-flow repair) -- never on a
+    // query thread.
+    myCCHGraph->invalidateClassMasks();
+    if (myCCHFreeflow != nullptr) {
+        myCCHFreeflow->flagPermissionsStale();
+    }
+    if (myCCHLive != nullptr) {
+        myCCHLive->invalidateEdge(e);
+    }
+}
+
+
+const RoutingKit::CustomizableContractionHierarchyMetric*
+MSRoutingEngine::getPublishedCCHMetric(SUMOVehicleClass /* vClass */, SUMOTime /* time */, const SUMOVehicle* veh) {
+    // the published metrics always track the live speeds; the query time
+    // only matters for duarouter's per-weight-period metrics. Lookup is by
+    // vehicle TYPE (the metric's exactness key); a vehicle-specific type
+    // (TraCI-modified singular copy) routes on the exact fallback rather
+    // than on another type's metric.
+    if (veh == nullptr || myCCHLive == nullptr) {
+        return nullptr;
+    }
+    const MSVehicleType* type = &veh->getVehicleType();
+    if (type->isVehicleSpecific()) {
+        return nullptr;
+    }
+    return myCCHLive->published(type, veh->getID());
+}
+
+
+const RoutingKit::CustomizableContractionHierarchyMetric*
+MSRoutingEngine::getFreeflowCCHMetric(SUMOVehicleClass /* vClass */, SUMOTime /* time */, const SUMOVehicle* veh) {
+    // MAIN-THREAD ONLY (see header): MSNet's routers serve TraCI, triggers
+    // and the GUI, never the rerouting worker threads, so the family's lazy
+    // creation and stale repair may run synchronously right here.
+    if (veh == nullptr) {
+        return nullptr;
+    }
+    // Everything MSNet::getTravelTime reads ahead of the free-flow layer is
+    // per-vehicle and cannot live in a shared metric -> exact fallback:
+    // individual TraCI edge weights, global TraCI edge weights, a routing
+    // mode other than DEFAULT (the AGGREGATED modes belong to the device
+    // metrics; the transient-permission modes already fall back inside
+    // CCHRouter::compute).
+    if (veh->getRoutingMode() != libsumo::ROUTING_MODE_DEFAULT
+            || !MSNet::getInstance()->getWeightsStorage().empty()) {
+        return nullptr;
+    }
+    const MSVehicle* const msVeh = dynamic_cast<const MSVehicle*>(veh);
+    if (msVeh != nullptr && !msVeh->getWeightsStorage().empty()) {
+        return nullptr;
+    }
+    const MSVehicleType* type = &veh->getVehicleType();
+    if (type->isVehicleSpecific()) {
+        return nullptr;
+    }
+    if (myCCHFreeflow == nullptr) {
+        // free-flow efforts are static: a STATIC family with a single weight
+        // period, lazily customized per type on first query
+        myCCHFreeflow = new MSCCHMetricFamily(
+            ensureCCHGraph(), &MSNet::getTravelTime, 0, SUMOTime_MAX,
+            &MSRoutingEngine::buildCCHRefVehicle, nullptr);
+    }
+    return myCCHFreeflow->get(type, type->getVehicleClass(),
+                              MSNet::getInstance()->getCurrentTimeStep(), veh);
 }
 
 
@@ -365,6 +575,10 @@ MSRoutingEngine::patchSpeedForTurns(const MSEdge* edge, double currSpeed) {
 
 ConstMSRoutePtr
 MSRoutingEngine::getCachedRoute(const std::pair<const MSEdge*, const MSEdge*>& key) {
+#ifdef HAVE_FOX
+    // worker threads insert into the cache concurrently (RoutingTask::run)
+    FXMutexLock lock(myRouteCacheMutex);
+#endif
     auto routeIt = myCachedRoutes.find(key);
     if (routeIt != myCachedRoutes.end()) {
         return routeIt->second;
@@ -379,7 +593,7 @@ MSRoutingEngine::initRouter(SUMOVehicle* vehicle) {
     const std::string routingAlgorithm = oc.getString("routing-algorithm");
     const bool hasPermissions = MSNet::getInstance()->hasPermissions();
     myBikeSpeeds = oc.getBool("device.rerouting.bike-speeds");
-    myEffortFunc = ((gWeightsRandomFactor != 1 || myPriorityFactor != 0 || myBikeSpeeds || gRoutingPreferences) ? &MSRoutingEngine::getEffortExtra : &MSRoutingEngine::getEffort);
+    myEffortFunc = ((myHaveExtras || myBikeSpeeds) ? &MSRoutingEngine::getEffortExtra : &MSRoutingEngine::getEffort);
 
     SUMOAbstractRouter<MSEdge, SUMOVehicle>* router = nullptr;
     if (routingAlgorithm == "dijkstra") {
@@ -411,6 +625,22 @@ MSRoutingEngine::initRouter(SUMOVehicle* vehicle) {
         router = new CHRouterWrapper<MSEdge, SUMOVehicle>(
             MSEdge::getAllEdges(), true, myEffortFunc,
             string2time(oc.getString("begin")), string2time(oc.getString("end")), weightPeriod, hasPermissions, oc.getInt("device.rerouting.threads"));
+    } else if (routingAlgorithm == "CCH") {
+        // CCH metrics are keyed by vehicle TYPE and filled with a reference
+        // vehicle of the type (customizeCCH), mirroring duarouter's
+        // RODUACCHMetrics: type/class-specific routing preferences, the
+        // bicycle speed table, the type's maximum speed and the static
+        // priority multiplier are captured exactly per metric.
+        // weights.random-factor freezes one realization per metric -- the
+        // same approximation CHRouterWrapper makes when building its
+        // hierarchies; exact per-vehicle randomization remains the domain of
+        // dijkstra and astar.
+        initCCH();  // build the immutable topology + publish an initial metric (once)
+        // embedded fallback for non-passenger / prohibited / unreachable queries
+        SUMOAbstractRouter<MSEdge, SUMOVehicle>* fallback =
+            new AStarRouter<MSEdge, SUMOVehicle, MSMapMatcher>(MSEdge::getAllEdges(), true, myEffortFunc, nullptr, true);
+        router = new CCHRouter<MSEdge, SUMOVehicle, MSCCHGraph>(
+            myCCHGraph, &MSRoutingEngine::getPublishedCCHMetric, myEffortFunc, true, fallback);
     } else {
         throw ProcessError(TLF("Unknown routing algorithm '%'!", routingAlgorithm));
     }
@@ -444,8 +674,12 @@ MSRoutingEngine::initRouter(SUMOVehicle* vehicle) {
 void
 MSRoutingEngine::reroute(SUMOVehicle& vehicle, const SUMOTime currentTime, const std::string& info,
                          const bool onInit, const bool silent, const Prohibitions& prohibited) {
-    if (myRouterProvider == nullptr) {
-        initRouter(&vehicle);
+    if (!myRouterReady.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> lock(myRouterInitLock);
+        if (myRouterProvider == nullptr) {
+            initRouter(&vehicle);
+        }
+        myRouterReady.store(true, std::memory_order_release);
     }
     auto& router = myRouterProvider->getVehicleRouter(vehicle.getVClass());
 #ifndef THREAD_POOL
@@ -523,10 +757,15 @@ MSRoutingEngine::addEdgeTravelTime(const MSEdge& edge, const SUMOTime travelTime
 
 MSVehicleRouter&
 MSRoutingEngine::getRouterTT(const int rngIndex, SUMOVehicleClass svc, const Prohibitions& prohibited) {
-    if (myRouterProvider == nullptr) {
-        initWeightUpdate();
-        initEdgeWeights(svc);
-        initRouter();
+    if (!myRouterReady.load(std::memory_order_acquire)) {
+        // rerouters may query from several simulation threads at once
+        std::lock_guard<std::mutex> lock(myRouterInitLock);
+        if (myRouterProvider == nullptr) {
+            initWeightUpdate();
+            initEdgeWeights(svc);
+            initRouter();
+        }
+        myRouterReady.store(true, std::memory_order_release);
     }
 #ifndef THREAD_POOL
 #ifdef HAVE_FOX
@@ -547,10 +786,14 @@ MSRoutingEngine::getRouterTT(const int rngIndex, SUMOVehicleClass svc, const Pro
 
 MSTransportableRouter&
 MSRoutingEngine::getIntermodalRouterTT(const int rngIndex, const Prohibitions& prohibited) {
-    if (myRouterProvider == nullptr) {
-        initWeightUpdate();
-        initEdgeWeights(SVC_PEDESTRIAN);
-        initRouter();
+    if (!myRouterReady.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> lock(myRouterInitLock);
+        if (myRouterProvider == nullptr) {
+            initWeightUpdate();
+            initEdgeWeights(SVC_PEDESTRIAN);
+            initRouter();
+        }
+        myRouterReady.store(true, std::memory_order_release);
     }
 #ifndef THREAD_POOL
 #ifdef HAVE_FOX
@@ -570,6 +813,24 @@ MSRoutingEngine::getIntermodalRouterTT(const int rngIndex, const Prohibitions& p
 
 
 void
+MSRoutingEngine::cleanupCCH() {
+    // free the CCH state so a subsequent load (libsumo / GUI reload) rebuilds
+    // it against the new network; the router clones referencing it were
+    // deleted together with the worker threads / router provider.
+    // Deleting the metric families' owned ref vehicles dereferences their
+    // MSVehicleType*, so this must run BEFORE MSNet deletes its
+    // MSVehicleControl (see the call in ~MSNet); the nullptr checks below
+    // make a second call from cleanup() a safe no-op.
+    delete myCCHLive;
+    myCCHLive = nullptr;
+    delete myCCHFreeflow;
+    myCCHFreeflow = nullptr;
+    delete myCCHGraph;
+    myCCHGraph = nullptr;
+}
+
+
+void
 MSRoutingEngine::cleanup() {
     myAdaptationInterval = -1; // responsible for triggering initEdgeWeights
     myPastEdgeSpeeds.clear();
@@ -581,17 +842,25 @@ MSRoutingEngine::cleanup() {
     //for (auto& item : myCachedRoutes) {
     //    item.second->release();
     //}
-    myCachedRoutes.clear();
+    {
+#ifdef HAVE_FOX
+        FXMutexLock lock(myRouteCacheMutex);
+#endif
+        myCachedRoutes.clear();
+    }
     myAdaptationStepsIndex = 0;
+    cleanupCCH();
 #ifdef HAVE_FOX
     if (MSGlobals::gNumThreads > 1) {
         // router deletion is done in thread destructor
         myRouterProvider = nullptr;
+        myRouterReady.store(false, std::memory_order_release);
         return;
     }
 #endif
     delete myRouterProvider;
     myRouterProvider = nullptr;
+    myRouterReady.store(false, std::memory_order_release);
 }
 
 
@@ -600,6 +869,8 @@ MSRoutingEngine::saveState(OutputDevice& out) {
     if (myEdgeSpeeds.size() == 0) {
         return;
     }
+    // with a deadband the CCH metrics are not a function of the speeds
+    const bool cch = myCCHLive != nullptr && myCCHLive->hasDeadband();
     out.openTag(SUMO_TAG_ROUTINGENGINE);
     out.writeAttr(SUMO_ATTR_LAST, myLastAdaptation);
     out.writeAttr(SUMO_ATTR_INDEX, myAdaptationStepsIndex);
@@ -619,7 +890,37 @@ MSRoutingEngine::saveState(OutputDevice& out) {
                     out.writeAttr(SUMO_ATTR_PASTBIKESPEED, myPastEdgeBikeSpeeds[id]);
                 }
             }
+            if (cch) {
+                const double applied = myCCHLive->getAppliedEffort(e);
+                if (!std::isnan(applied)) {
+                    out.writeAttr(SUMO_ATTR_CCH_EFFORT, applied);
+                }
+                if (myCCHLive->isPending(e)) {
+                    out.writeAttr(SUMO_ATTR_CCH_PENDING, true);
+                }
+            }
             out.closeTag();
+        }
+    }
+    if (cch) {
+        std::vector<const MSVehicleType*> types = myCCHLive->getKeys();
+        std::sort(types.begin(), types.end(), [](const MSVehicleType * a, const MSVehicleType * b) {
+            return a->getID() < b->getID();
+        });
+        for (const MSVehicleType* const type : types) {
+            for (int slot = 0; slot < myCCHLive->getEnsembleSize(); slot++) {
+                std::vector<int> arcs;
+                std::vector<int> weights;
+                myCCHLive->getLaggingArcs(type, slot, SIMTIME, arcs, weights);
+                out.openTag(SUMO_TAG_CCH_METRIC);
+                out.writeAttr(SUMO_ATTR_TYPE, type->getID());
+                out.writeAttr(SUMO_ATTR_INDEX, slot);
+                if (!arcs.empty()) {
+                    out.writeAttr(SUMO_ATTR_ARCS, arcs);
+                    out.writeAttr(SUMO_ATTR_WEIGHTS, weights);
+                }
+                out.closeTag();
+            }
         }
     }
     out.closeTag();
@@ -656,6 +957,22 @@ MSRoutingEngine::loadState(const SUMOSAXAttributes& attrs) {
                 WRITE_WARNING("Number of adaptation speeds in loaded state doesn't match option --device.rerouting.adaptation-steps");
             }
         }
+    }
+    if ((attrs.hasAttribute(SUMO_ATTR_CCH_EFFORT) || attrs.hasAttribute(SUMO_ATTR_CCH_PENDING)) && getLoadedCCH() != nullptr) {
+        myCCHLive->loadEdge(e, attrs.getOpt<double>(SUMO_ATTR_CCH_EFFORT, nullptr, ok, std::numeric_limits<double>::quiet_NaN()),
+                            attrs.getOpt<bool>(SUMO_ATTR_CCH_PENDING, nullptr, ok, false));
+    }
+}
+
+
+void
+MSRoutingEngine::loadCCHMetric(const SUMOSAXAttributes& attrs) {
+    bool ok = true;
+    const MSVehicleType* type = MSNet::getInstance()->getVehicleControl().getVType(attrs.getString(SUMO_ATTR_TYPE), nullptr, true);
+    if (type != nullptr && getLoadedCCH() != nullptr) {
+        myCCHLive->loadMetric(type, attrs.getInt(SUMO_ATTR_INDEX), SIMTIME,
+                              attrs.getOpt<std::vector<int> >(SUMO_ATTR_ARCS, nullptr, ok, std::vector<int>()),
+                              attrs.getOpt<std::vector<int> >(SUMO_ATTR_WEIGHTS, nullptr, ok, std::vector<int>()));
     }
 }
 

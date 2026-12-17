@@ -222,6 +222,8 @@ enum {
     MID_HOTKEY_CTRL_SHIFT_S_SAVESUMOCONFIG,
     /// @brief load only the network in sumo-gui/netedit
     MID_HOTKEY_CTRL_SHIFT_T_OPEN_NET,
+    /// @brief toggle the message window and the status line (based on the status of the message window)
+    MID_HOTKEY_CTRL_SHIFT_W_TOGGLEMESSAGEWINDOW,
 
     /// @}
 
@@ -375,6 +377,10 @@ enum {
     MID_SHOWPERSONSTATS,
     /// @brief update traci status
     MID_TRACI_STATUS,
+    /// @brief enter geo coordinate to center view
+    MID_GEO_COORDINATE,
+    /// @brief enter cartesian coordinate to center view
+    MID_CARTESIAN_COORDINATE,
 
     /// @name Common View Settings - IDs
     /// @{
@@ -471,6 +477,8 @@ enum {
     MID_OPEN_ADDITIONAL_DIALOG,
     /// @brief Show object parameter - popup entry
     MID_SHOWPARS,
+    /// @brief Show object parent parameter - popup entry
+    MID_SHOWPARS_PARENT,
     /// @brief Show object type parameter - popup entry
     MID_SHOWTYPEPARS,
     /// @brief Show transportable plan
@@ -487,6 +495,8 @@ enum {
     MID_ADDSELECT,
     /// @brief Remove from selected items - Menu Entry
     MID_REMOVESELECT,
+    /// @brief delete item - menu entry
+    MID_DELETE,
     /// @brief Open the object's manipulator
     MID_MANIP,
     /// @brief Draw a vehicle's route
@@ -589,6 +599,10 @@ enum {
     MID_CHOOSER_FILTER,
     /// @brief Filter list by substring
     MID_CHOOSER_FILTER_SUBSTR,
+    /// @brief Case sensitive search
+    MID_CHOOSER_CASESENSITIVE,
+    /// @brief Auto center
+    MID_CHOOSER_AUTOCENTER,
 
     /// @}
 
@@ -661,6 +675,9 @@ enum {
     MID_TUTORIAL,
     ///@brief feedback button
     MID_FEEDBACK,
+
+    ///@brief show latest news
+    MID_NEWS,
 
     /// @name dynamic interaction with the simulation via SUMO-GUI
     /// @{
@@ -855,6 +872,10 @@ enum {
     MID_GNE_NETWORKVIEWOPTIONS_CHAINEDGES,
     /// @brief automatically create opposite edge
     MID_GNE_NETWORKVIEWOPTIONS_AUTOOPPOSITEEDGES,
+    /// @brief show polygon symbols
+    MID_GNE_NETWORKVIEWOPTIONS_SHOWPOLYGONSYMBOLS,
+    /// @brief draw filled walking areas
+    MID_GNE_NETWORKVIEWOPTIONS_DRAWFILLEDWALKINGAREAS,
     /// @brief Add edge to selected items - menu entry
     MID_GNE_ADDSELECT_EDGE,
     /// @brief Remove edge from selected items - Menu Entry
@@ -1108,7 +1129,7 @@ enum {
     MID_GNE_ATTRIBUTESEDITOR_RESET,
     /// @brief set attribute (string, bool, etc.) in attributes editor row
     MID_GNE_ATTRIBUTESEDITORROW_SETATTRIBUTE,
-    /// @brief toogle enable attribute in attributes editor row
+    /// @brief toggle enable attribute in attributes editor row
     MID_GNE_ATTRIBUTESEDITORROW_TOGGLEENABLEATTRIBUTE,
     /// @brief open color dialog in attributes editor row
     MID_GNE_ATTRIBUTESEDITORROW_OPENDIALOG_COLOR,
@@ -1132,7 +1153,7 @@ enum {
     MID_GNE_SELECTORFRAME_SELECTTAG,
     /// @brief select attribute in selector frame
     MID_GNE_SELECTORFRAME_SELECTATTRIBUTE,
-    /// @brief toogle only show common
+    /// @brief toggle only show common
     MID_GNE_SELECTORFRAME_TOGGLECOMMON,
     /// @brief process string
     MID_GNE_SELECTORFRAME_PROCESSSTRING,
@@ -1166,6 +1187,12 @@ enum {
     MID_GNE_CONNECTORFRAME_SELECTCONFLICTS,
     /// @brief select lanes with connections that have the pass attribute set to 'true'
     MID_GNE_CONNECTORFRAME_SELECTPASS,
+    /// @brief toggle inspect connections
+    MID_GNE_CONNECTORFRAME_VISIBLEININSPECTMODE,
+    /// @brief toggle show only from source connections
+    MID_GNE_CONNECTORFRAME_HIDEOTHERSOURCES,
+    /// @brief toggle inspect connections
+    MID_GNE_CONNECTORFRAME_INSPECTCONNECTIONS,
 
     /// @}
 

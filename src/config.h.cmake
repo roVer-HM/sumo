@@ -102,7 +102,7 @@
     /* Disable integer overflow in arithmetics warnings */
     #pragma warning(disable: 26451)
     /* Disable inline function warnings */
-    #pragma warning(disable: 4514 4710)
+    #pragma warning(disable: 4514 4710 4711)
     /* Disable byte padding warnings */
     #pragma warning(disable: 4820)
     /* Disable unhandled switch case warnings (which get triggered even with a default branch) */
@@ -189,6 +189,9 @@
 /* defined if FOX is available */
 #cmakedefine HAVE_FOX
 
+/* defined if libcurl is available */
+#cmakedefine HAVE_CURL
+
 /* defined if GDAL is available */
 #cmakedefine HAVE_GDAL
 
@@ -201,8 +204,14 @@
 /* defined and set to version if JuPedSim is available */
 #cmakedefine JPS_VERSION @JPS_VERSION@
 
-/* defined if JuPedSim is available */
-#cmakedefine HAVE_JUPEDSIM
+/* defined if JuPedSim is available as library */
+#cmakedefine HAVE_JUPEDSIM_LEGACY
+
+/* defined if JuPedSim is available via gRPC (never in Windows debug builds, see src/microsim/transportables/CMakeLists.txt) */
+#cmakedefine HAVE_JUPEDSIM_GRPC
+#if defined(HAVE_JUPEDSIM_GRPC) && defined(_WIN32) && defined(_DEBUG)
+#undef HAVE_JUPEDSIM_GRPC
+#endif
 
 /* defined if osg is available */
 #cmakedefine HAVE_OSG
@@ -229,7 +238,7 @@
 //#define HAVE_VERSION_H
 #ifndef HAVE_VERSION_H
     /* Define if auto-generated version.h is unavailable. */
-    #define VERSION_STRING "1.27.1"
+    #define VERSION_STRING "1.29.0"
 #endif
 
 /* defines the epsilon to use on general floating point comparison */

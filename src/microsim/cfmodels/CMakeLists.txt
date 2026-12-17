@@ -31,6 +31,8 @@ set(microsim_cfmodels_STAT_SRCS
    MSCFModel_CACC.h
    MSCFModel_Rail.cpp
    MSCFModel_Rail.h
+   MSCFModel_NaSch.cpp
+   MSCFModel_NaSch.h
    CC_Const.h
    CC_VehicleVariables.cpp
    CC_VehicleVariables.h
@@ -41,3 +43,4 @@ set(microsim_cfmodels_STAT_SRCS
 
 add_library(microsim_cfmodels STATIC ${microsim_cfmodels_STAT_SRCS})
 set_property(TARGET microsim_cfmodels PROPERTY PROJECT_LABEL "z_microsim_cfmodels")
+target_link_libraries(microsim_cfmodels PUBLIC microsim microsim_devices microsim_engine microsim_lcmodels utils_common utils_geom utils_xml)

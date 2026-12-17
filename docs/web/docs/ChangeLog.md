@@ -1,8 +1,435 @@
 ---
 title: ChangeLog
 ---
+## Version 1.29.0 (03.12.2026)
 
-## Version 1.27.1 (25.06.2026) ([downloads](https://sumo.dlr.de/docs/Downloads.php))
+### Bugfixes
+
+- sumo
+  - Fixed invalid routes after delayed departure from a TAZ when using the rerouting device #18408
+  - Fixed deadlock on a short lane when using the sublane model #18379 (regression in 1.24.0)
+  - Fixed lane-changing deadlock with carFollowModel IDM #17483
+  - device.rerouting.threshold.factor and device.rerouting.threshold.constant now apply to insertion rerouting if a complete route was loaded #18354
+  - No longer skipping rerouting for some vehicles depending on their insertion time #18435
+  - Fixed crash when person departs on a forbidden edge #18511
+  - If the arrivalPos is ignored during rerouting, a warning is given #18512
+  - Vehicles that teleport across an edge no longer count as entered/left in edgeData output #18524
+  - Variable Speed Signs now restore all lanes to their original speed on reset even when these are different among the set of affected lanes #18536
+  - Fixed invalid CCH routing with **--cch-update-threshold.factor** > 1 #18436
+  - Fixed bug where taxi simulation did not terminate if no suitable taxi line was available #10918
+  - Now warning when arrivalPos is ignored #5928
+  - Fixed crash due to invalid rerouter behavior for person plans with multiple stages #18595
+  - Option **--ignore-route-errors** now lets the simulation continue if departure-triggered persons do not have a valid vehicle #18596
+  - Fixed invalid error when a rerouter closes a foot path #18601
+  - Fixed slow loading of actuated traffic lights with many phases #18606
+  - Fixed bug where wiedemann model blocks during lanechange (affects lane changing for all models) #16507
+  - Fixed non-deterministic ordering of link-output #18778
+  - keepRight behavior is now working even when setting lcspeedgain <= 0 #17793
+  - fixed inconsistencies when running with **--threads**  #18779, #17003, #19125, #19341, #19385, #19429 (still experimental)
+  - Option **--ignore-route-errors* now ignores invalid pedestrian plans #18623
+  - Fixed unsafe lateral sublane movement with lcSigma #15932
+  - Fixed crash when using **--device.rerouting.output** with routing preferences or **--weights.random-factor** #19343
+  - Fixed non-deterministic output of bluetooth device #19417
+  - Fixed defaults for some jupedsim models #19578
+  - Fixed invalid waitingTime when aborting a ride with **--time-to-teleport.ride** #10335
+  - Define a flow with `begin="containerTriggered"` is now working #19361
+  - Fixed railway issues:
+    - Fixed invalid predecessor lane used when inserting long train on short edge #18345
+    - Fixed failure to reverse train near route end #18385
+    - Fixed invalid error "Warning: Invalid approach information to rail signal 'junction ..." #17810
+    - Fixed unsafe entry into occupied single track section #18395, #18529
+    - Fixed deadlock due to invalid conflict #18394
+    - Fixed deadlock caused by insertion into a siding #18415
+    - Fixed problems when loading deadlock-output in order to avoid it from re-occurring #18432, #17826, #18422, #17922
+    - Fixed failure to reach stop before reversal #18466
+    - Fixed failure to detect railSignal deadlock #18467
+  - Fixed issues that caused divergence when loading state:
+    - initialization of CCH-router when vTypeDistributions are loaded from state #18365
+    - rerouting device: vehicles that have not departed repeat no longer perform extra rerouting after loading state #18366
+    - Fixed initialization of static traffic lights #18410
+    - Fixed corner case with empty-string departLane #18398
+    - vehicle on turnaround now restores its further lanes when loading state #18404
+    - Now restoring internal link approach state #18406
+    - Fixed invalid CCH rerouting vehicle types with speedFactor > 1 #18400
+  - NEMA fixes:
+    - Fixed NEMA lagging left turns never being served in coordinated mode: a coordinated phase followed by another phase on its side of the barrier was treated as a barrier phase. Barrier phases are now taken from the ring order, in free mode too. [documentation](Simulation/NEMA.md#leading_and_lagging_left_turns) #18453
+    - NEMA controller type TS2 now finds the cycle zero (start of the first coordinated phase) in coordinated plans with a lagging left turn #18453
+    - Fixed misleading error when loading invalid NEMA input #18514
+
+- netedit
+  - Fixed visibility of short connections in networks without internal links #18532 (regression in 1.23.0)
+  - When called from sumo-gui with <kbd>Ctrl</kbd> + <kbd>T</kbd>, traffic demand loading now honors checkbox #18347 (regression in 1.26.0)
+  - Setting no-internal-links=false in the options menu (F10) to add internal lanes to a network takes effect again #18356 (regression in 1.27.0)
+  - Fixed invalid prompt to save network after activating "show connections" in inspect mode #18350 (regression in 1.27.1)
+  - Fixed invalid activation of "save individual files" dropdown-button in a brand new network #18484 (regression in 1.28.0)
+  - When calling sumo-gui with <kbd>Ctrl</kbd> + <kbd>T</kbd>, traffic demand loading now honors the checkbox #18377
+  - The "save network" button now activates after recomputing a network with volatile options (SHIFT+F5) #18173
+  - Fixed superfluous empty meanData file in saved sumocfg #17975
+  - Fixed invalid sumocfg when netedit is saving plain-xml #16217
+  - Fixed invalid loading of demand elements on reload when started from within sumo-gui #16137
+  - Reloading now creates a new network when started with option **--new** #14354
+  - Fixed inconsistent icon transparency #15044
+  - Fixed centering the view in a new network #13872
+  - The list of dataSets now updates when loading a file while in EdgeData-mode #18488
+
+- sumo-gui
+  - Fixed invalid error on reloading polygon file if SUMO_HOME is not set #13584
+  - Fixed missing underline in object ids for warnings during network loading #18351
+  - Fixed inconsistent image transparency #10380
+  - Fixed crash when attempting to open a new 3D view while simulation is running #6307
+  - Fixed hotkey for exiting fullscreen mode after interacting with the 3D view #18471
+
+- netconvert
+  - Fixed insufficient geo-precision in parquet output #18390
+  - Fixed invalid track direction when processing OSM data with option **--railway.topology.repair** #18349
+  - Options **--railway.topology.repair.stop-turn** now takes effect during initial network import #18452
+  - OSM: fixed missing public transport stops #18454
+  - OSM: various minor fixes when parsing turn restriction, speed units, directional speeds, oneway streets and busway lane counts #19410, #19415
+  - OSM: Disallow pedestrians on sidewalk:left=separate #19412
+  - Fixed non-deterministic roundabout guessing #18375
+  - Fixed missing traffic light signal at pedestrian crossing #18599
+  - Fixed misidentification of roundabouts #18695
+  - Option **--ignore-errors** now works when loading ptlines with a reduced network #8528
+
+- meso
+  - Fixed extreme slow-down when running simulation with option **--time-to-teleport.disconnected** #18357 (regression in 1.28.0)
+  - Fixed invalid junction effects by overtaken vehicle #18402
+  - Fixed inconsistent queue outputs **--meso-interpolate-pos** #18396
+  - Fixed invalid early event time before a tls switches to green #18474
+  - Fixed crash with option **--meso-lane-queue** involving internal lanes #18683
+  - Fixed invalid effects of **--meso-edgelength** on behavior of **--meso-ltm** #18388
+  - state-saving:
+    - multiple issues where state was not properly restored #18362, #18363 (regression in 1.28.0)
+    - now restoring tripinfo timeLoss #18398
+    - meso-ltm specific state is now restored #18364
+    - Now restoring detector state for actuated traffic lights #18409
+
+- duarouter
+  - Fixed invalid abort of train routing when running with **--ignore-errors** (also affects sumo) #18335
+  - Fixed crash during railway routing (also affects sumo) #18340, #18442
+  - Fixed invalid route output with **--bulk-routing** #18355
+  - Fixed error 'route is not valid' with option **--bulk-routing** #17752
+  - stop arrival times in named route are now shifted by vehicle departure #18483
+  - Fixed crash when loading calibrator with a flow #18597
+  - Now validating walks with edges #18598
+
+- traci / libsumo
+  - functions `trafficlight.setNemaMaxGreens` and `trafficlight.setNemaSplits` now work again in free mode #18513 (regression in 1.13.0)
+  - some retrieved laneChangeModel parameters (for querying internal model state) with floating point values are no longer rounded to ints #18463 (regression in 1.27.0)
+  - Fixed crash in `simulation.loadState` with meso #18389 (regression in 1.28.0)
+  - Fixed crash on `vehicle.remove` and `vehicle.replaceStop` when using meso (partially a regression in 1.28.0) #19194
+  - Fixed simulation failure when replacing a person stage with a negative index. #18508
+  - Fixed a crash in `vehicle.moveToXY` when keeping a route whose lanes prohibit the vehicle class. #18497
+  - Fixed invalid event time after adding a stop with default duration in meso #18392
+  - Fixed libsumo crash when using `vehicle.moveToXY` and repeatedly restarting the simulation #18457
+  - the python parts of libsumo and libtraci live now in pysrc intead of tools avoiding conflicts in the search path #18523
+  - several consistency fixes when working with subsriptions #18498, #18499, #18496, #18506
+  - Fixed handling of invalid moveToXY angles #18500
+  - Fixed inefficiency when sending commands #18503
+  - Fixed transport failures and connection recovery #18495
+  - Fixed inconsistent positioning when aborting walks on a walkingarea #19335
+  - Calling `person.remove` now correctly registers with outputs #9245
+
+- tools
+  - gtfs2pt.py: fixed crash #18446 (regression in 1.27.1)
+  - gtfs2pt.py: option **--write-arrival** now takes into account minimum stop duration in a sub-net #18491
+  - gtfs2pt.py: option **--min-stops** is now working in all use cases #18494
+  - gtfs2pt.py: Change default of option **--distance-penalty** from 2 to 1.2 to avoid unrealistic detours #18341
+  - plotStops.py: fixed invalid timing for named routes #18450
+  - scheduleStats.py: fixed invalid statistics key if tripId is not used #18485
+  - scheduleStats.py: fixed crash when there are no matches #18486
+  - routeSampler.py: option **--init-input** now works when loading multiple data intervals #17687
+  - generateRailSignalConstraints.py: Fixed duplicate conflicts #12083
+  - sumolib: keep spatial caches for lanes coherent across queries #18502
+  - tlsCycleAdaptation.py: fixed sub-hour flow-scaling #14187
+
+### Enhancements
+
+- sumo
+  - When setting option **--vehroute-output.cost**, the initial route cost is now included #18378
+  - The JuPedSim coupling has been redone, giving direct access to the JuPedSim Python module #18128
+    - Make sure you have an active python environment with the jupedsim module installed, when running the model.
+  - Added simulation option category 'persons' #6374
+  - NEMA controller: new parameter *reservicePhases* serves a coordinated phase again in the same cycle when its lagging left turn gaps out. [documentation](Simulation/NEMA.md#leading_and_lagging_left_turns) #18453
+  - vType attribute 'acceleration' can now be used to scale the acceleration computed from traction and resistance for carFollowModel 'Rail' #13054
+  - Option **--device.fcd-replay.file** is now officially supported for replaying recored trajectories (though experimental support started in 1.20.0) #1922
+  - speedup
+    - Improved speed of computing safety interlocks when loading new train routes #18387-
+    - Taxi dispatch algorithm "greedyClosest" now runs much faster #7668
+    - Improvement in running time in the junction model (~8% simulation speed) #18776
+    - Improvement in parallel running time #18777 (still experimental)
+    - Various improvements in data structures and branch pruning #19386, #19392, #19400, #19394, #19389, #19390, #19391
+
+- sumo-gui
+  - Converted some buttons into checkboxes in the locate dialog #9925
+  - Status line icons now indicate whether micro or meso is running and which pedestrian model is active #9228
+  - Added exit help text to Full Screen Mode #7610
+  - Keyboard <kbd>Ctrl+Shift+W</kbd> now toggles status line and message window (also in netedit) #15141
+  - Add guiShape values "drone", "cable_car" and "wheelchair" #14647
+  - There is now a news feed available in the help menu and every 30 days it also notifies the user in the status bar if news are available #19346
+
+- meso
+  - vType-specific timeToTeleport now takes effect #18359
+  - Added option **--meso-lookahead** and meso edge type attribute `lookahead` to permit route-specific queue choice when simulating with option **--meso-lane-queue**. This avoids unrealistic jam-propagation if some turns are blocked #18299
+  - Overtaking by one vehicle now longer influences overtaking probability for another vehicle through shared RNG (with option **--meso-overtaking**) #18477
+  - small speedup: #19556
+
+- netconvert
+  - Added options for setting default actuated tls params #10836
+  - OSM: default typemap now imports railway=narrow_gauge #18447
+  - OSM: now importing ETCS2 block signals. When setting option **--osm.etcs-moving-block** the corresponding tracks default to moving-block behavior. #18492
+  - OSM: now warning about inconsistent lane number information, using the lower value #10315
+  - Option **--railway.signal.guess.by-stops** no longer creates useless signals at terminal stops #18531
+  - Added option **--keep-edges.components.keep-ptstops**. Settings this to `false` allows dropping rail components despite having public transport stops #18535
+  - Connections and crossings now support user-defined params #4360
+
+- duarouter
+  - Now issues a warning if options **--begin** and **--end** exclude all loaded traffic (also applies to marouter) #12743
+  - CHRouter now report unsupported features #17721
+
+- TraCI
+  - Added function `edge.getMaxSpeed` #14489
+  - Calling function `edge.adaptTraveltime(edgeID, INVALID_DOUBLE_VALUE)` now resets stored edge traveltimes #5827
+  - When changing lane permissions, the internal lanes connected to that lane will automatically be updated (also affects rerouters) #18264
+  - Function `vehicle.getParameter(vehID, 'device.tripinfo.PARAM')` now additionally supports PARAMs `depart,departPos,departSpeed,departDelay,duration,rerouteNo` #11310
+  - Added offset member to `TraCILogic` and `traci.trafficlight.Logic` #14735
+  - command logging (`traceFile`) is now working with multiple connections #18504
+  - Can now modify W99 model params #15421
+  - `traci.parkingarea.getParameter` now supports "capacity", "occupancy", "reservationCount" and "reservationIDs" #18632
+  - `traci.rerouter.setParameter` and `getParamter` now support "probability" #12110
+
+- tools
+  - osmWebWizard.py: added option **--language** to localize the web UI #13081
+  - osmWebWizard.py: now supports all UI options on the command line #12308
+  - gtfs2pt.py: now runs much faster due to better caching #18333, #18339
+  - gtfs2pt.py: always use stop before reversal to avoid skipping #18393
+  - gtfs2pt.py: The new option **--coupling remove** can be used to avoid duplicate vehicles for trips that travel as a coupled train #18451
+  - gtfs2pt.py: Option **--parking-threshold** now also applies to stop beyond the given duration as computed from known arrival/departure times as well as from estimated arrival times #18460, #18490
+  - patchRailPriorities.py: Added option **--add-signals** which adds signals to all identified sidings that lack them #18458
+  - patchRailPriorities.py: Added option **--routing-threads** to speed up siding search (new option also available for createOvertakingReroutes.py) #18455
+  - sumolib: added helper function `net.getNearestLane` #9004
+  - sumolib.xml.parse_fast with `optional=True` no longer requires listing all optional attributes #17402
+  - tripInfoByTAZ.py: option **--output** now writes `<tazRelation>` elements which can be loaded by other tools instead of `<odInfo>` #18479
+  - route_departOffset.py: now handles human readable times #18481
+  - route_departOffset.py: Added option **--cumulative** to allow shifting by a cumulative offset (i.e. to enforce a minimum spacing between departures) #18487
+  - route_departOffset.py: Now permits negative and random offset #10374
+  - netdiff.py: added option **--ignore-attributes** to limit difference detection #11824
+  - xml2csv.py: added option **--decimal-separator** to simplify output that the German version of Excel can read #1497
+  - randomTrips.py: avoid superfluous calls to duarouter to speed up processing #18113
+  - randomTrips.py: Added option **--fringe-probability** to generate a defined proportion of trips on the network boundary (**--fringe-factor** is relative to the total number of fringe edges so it may require multiple attempts to set a proportion#19685
+  - randomTrips.py: Added option **--edge-type-probability-file** to generate a defined proportion of trips on specific edge types (or routingTypes). This is the same simplification as for **--fringe-probability** #15882
+  - duaIterate.py: Added option **--max-teleport-ratio** which adapts traffic scaling to congestion and avoids gridlook #1408
+  - cutRoutes.py: now compatible with persons #12246
+  - osmMapReview.py: new tool to help prepare OpenStreetMap review reports from SUMO diagnostics #19153
+
+
+### Miscellaneous
+
+- Fixed file output compilation when zlib support is disabled
+- Fixed VISSIM import documentation language #6082
+- Fixed gprof/profiling build so that it generates profiling output again with newer compilers #18386
+- SUMOLibraries should now be downloaded as a released zip instead of doing git clone #18331
+- Fixed divergent behavior on macOS arm64 vs Linux x86_64 due to inconsistent compiler defaults #18344
+- Added [documentation for TraCI API versions](TraCI/API_Versions.md) #17430
+- gtfs2pt.py: using an optional internal java map-matching library are no longer supported #17937
+- Removed undocumented cmake option COMPILER_DEFINITIONS due to a name clash, use CMAKE_CXX_FLAGS_INIT instead
+- Python wheels for libsumo and eclipse-sumo are now consistently built without support for OSG and ffmpeg and have their libraries in the external sumo-data wheel. #17459
+- SUMO compilation now requires CMake 3.8 and a C++17 enabled compiler #18430
+  - Dropped support for ubuntu 16.04 and Debian 9
+- Wheels for Python 3.15 have been added
+- CI builds on GitHub only run a reduced set of platforms and python versions for PRs now #18694
+- local docs avoid internet access until user request #17247
+- We do not provide [manylinux2014](https://github.com/pypa/manylinux#manylinux2014-centos-7-based-glibc-217) wheels anymore #18438
+- Added [tutorial](Tutorials/Cutting_a_Scenario.md) for cutting a smaller scenario from a bigger one #19722
+
+
+## Version 1.28.0 (08.10.2026)
+
+[Downloads](https://sumo.dlr.de/docs/Downloads.php)
+
+### Bugfixes
+
+- sumo
+  - Defining a closingReroute with attribute 'until' now interprets the time correctly again #18322 (regression in 1.26.0)
+  - Using rerouters to *increase* permissions from those in the *.net.xml* is working again (internal lanes must always be modified explicitly). #18263 (regression in 1.27.1)
+  - Fixed invalid error when using idle-algorithm 'taxistand' with an initial stop #18162
+  - Warnings generated by trainStops are now reported as such #18200
+  - Warnings from entryExitDetector (E3) regarding persons are now worded correctly #18242
+  - Fixed crash/misdetection when trying to detect persons on E3 detector #18230
+  - Fixed crash related to chargingStations with totalPower restrictions #18241
+  - Fixed invalid departPos-warning when inserting on curved multi-lane turning lane #18246
+  - Fixed emergency braking / deadlock when vehicle departs on a junction an is directly followed on a parallel lane #18236
+  - Setting parameter `lcCooperativeHelpTime` is now working #18249
+  - Rerouter-closingReroute without allow/disallow no longer resets edge permissions to 'all' #18262
+  - Saved vehicle state now restores junction timing variables #18248
+  - Fixed bug where option **--replay-rerouting** fails if a vehicle reroutes before departure and again in the depart step #18278
+  - Fixed bug where parking vehicles could not enter the road at a busStop #17638
+  - Fixed inefficient cooperative speeds during lane changing for carFollowModel *IDM* #17502
+  - Fixed invalid error in sublane simulation with bidirectional lanes #18280
+  - Fixed deadlocks and unsafe driving in sublane simulation #18281
+  - Fixed bug where vehicles were kept in the simulation despite insertion failure for longer than option **--max-depart-delay** #18284
+  - Fixed negative timeloss when using the AGLOSA device #18239
+  - Changing permissions (with rerouters or TraCI) now work if the loaded network had default permissions ("all") #18317
+  - Closing a turning lane with a rerouter now affects routing even if the vehicle was configured to ignore temporary closures (device.rerouting.mode 8) #18302
+  - Time spent with scheduled stops no longer lowers average trip speed returned in statistic-output #18305
+  - Fixed crash when pedestrians pass a rerouter while also having an upcoming ride in their plan #18329
+
+- sumo-gui
+  - Configuring language settings is working again #18229 (regression in 1.27.1)
+  - Fixed crash when coloring by insertion backlog #18215
+  - Fixed crash when trying to render a long partial vehicle that has already left the simulation (sublane) #18271
+  - No longer creating an invalid file when attempting to save a snapshot in an invalid format #14763
+  - Fixed crash when using "Reload" or "Quick-Reload" after network loading failed #18320
+  - Translations did not work in the windows release #18229 (regression in 1.27.0)
+
+- meso
+  - Fixed exaggerated headways when passing short edges #18315 (regression in 1.10.0)
+  - Fixed invalid jam dynamics when running with internal links #18131
+  - Fixed invalid jam dynamics at short edges #17416
+  - Fixed invalid error 'too close too brake' when inserting stop #18163
+  - Fixed crash when using idle-algorithm 'taxistand' #18159
+  - Fixed right-of-way violation that was causing gridlock in roundabout and exaggerated junction throughput #18258
+  - Time-to-teleport now works if a vehicle is blocked from leaving stop edge #18318
+  - Fixed invalid waitingTime when stop ends while blocked from entering the next segment #18323
+
+- netedit
+  - Fixed invalid error when loading additional object defined at lane end #18286 (regression in 1.20.0)
+  - Fixed invalid connection shapes after computing the network for the first time #16885 (regression in 1.22.0)
+  - The menu function for saving .sumocfg with save-as is working again #18150 (regression in 1.26.0)
+  - The button for saving the .sumocfg is now functional again after loading a network #18151 (regression in 1.26.0)
+  - Junction context menu operation 'clearing connections' no longer generates an invalid network if the junction had tls-controlled pedestrian crossings #18145 (regression in 1.27.0)
+  - setting "random" as color value for vehicles is now working #18014
+  - Fixed display problems when selecting demand elements #17012
+  - Vehicle parameters are no longer lost when transforming trip to flow #17333
+  - The net "knows" that it needs to be recomputed after changing netedit processing option #15947
+  - vehicle stack indicator is now working when defining multiple vehicles-over-route on the same route. #14956
+  - stacked vehicle indicator now updates after editing departLane #16517
+  - Adding a stop to a route no longer adds it to a flow over that route instead #17020
+  - Fixed default file extension in file dialog for demand elements #18073
+  - Deletion-protections now cover calibrator Flows #17439
+  - Fixed crash after loading an invalid network #18244
+
+- netconvert
+  - Fixed invalid link index for second part of multi-lane internal edge #18282 (regression in 1.22.0)
+  - Fixed missing connections in networks with dedicated bus lanes #18181 (regression in 1.23.0)
+  - Fixed crash when rail signal connection link index is patched #18142
+  - OSM: no longer importing superfluous tls where tram runs on road #18146
+  - Fixed missed joins when using **--edges.join-tram-dist** on a network with joined junctions #18154
+  - When option **--sidewalks.guess** is set, high-speed edges without sidewalks are no longer modeled as shared space #18170
+  - Setting options **--plain-output-prefix** and **--output.format csv** now writes files with *.csv* extension #18171
+  - Fixed crash when using **--plain-output-prefix** and **--output.format parquet** #18179
+  - Fixed several issues that caused invalid content to be written when using options **--plain-output-prefix** and **--output.format csv** #18180, #18175, #18197, #18189
+
+- tools
+  - drtOnline.py: fixed failure to dispatch vehicles that have an underscore ('_') in their id. #18167
+  - gtfs2pt.py: fixed duplicate vehicle ids when using option **--join-blocks** to join trips with different route_ids #18209
+  - gtfs2pt.py: fixed duplicate busStop in output with option **--use-gtfs-stopids** #18237
+  - gtfs2pt.py: fixed invalid route output when repairing distinct routes that have the same trace #18240
+  - gtfs2pt.py: routes with the same sequence of stops but different timing are now distinguished #18238
+  - gtfs2pt.py: fixed invalid cache-reuse when called twice with different input networks #18291
+  - csv2xml.py: fixed problem when converting plain.nod.csv #18176
+  - route2poly.py: now handles rou.alt.xml files #18327
+  - plotting tools: fixed error when Matplotlib version string contains non-integer components #18294
+
+### Enhancements
+
+- sumo
+  - Added carFollowModel NaSch (Nagel Schreckenberg) #12182 (Thanks to Jerry Lin)
+  - Added option **--slope-centered** to replicate simplified slope computation found in other simulators #18111
+  - In carFollowModel 'Rail', curvature is now computed by integrating over a configurable distance (default 100m) to smooth piecewise linear geometry. #18138
+  - vehicle types can be initialized with values from another vType by using attribute `refId` #18144
+  - Elements `<edgeData>` and `<laneData>` now support attribute `speedThresholdRelative` as an optional condition for recording `waitingTime` #18161
+  - vTypeDistribution can now reference an existing vType using attribute `refId` without creating a new type (similar to routeDistributions). This fixes a problem with vTypeDistributions created by netedit being unusable since version 1.25.0 #18178
+  - Added option **--queue-output.aggregation** {{DT_TIME}} for writing per-edge queue length statistics (max, median, configurable percentile in vehicles and meters) aggregated over the given period (e.g. a traffic light cycle). The reported percentile defaults to 95 and is configurable with **--queue-output.percentile**
+  - Added option **--queue-output.speed-threshold** to configure the maximum speed for counting a vehicle as queued (default 1.39 m/s)
+  - queue-output now supports column based output formats (CSV, Parquet) and the option **--queue-output.skip-empty** to omit time steps / intervals without a queue
+  - initial person routing can now use multiple threads #18268
+  - meandata output has an attribute `distance` #18255
+  - meandata values for net, emissions and noise can now be merged into a single line or table row #18254
+  - Added laneChangeModel parameters `lcCooperativeMinSpeed` and `lcCooperativeHelpThreshold` which make cooperative yielding dependent on ego speed and also on the speed difference between ego and the blocked vehicle which requires help #17717
+  - Rerouters now support `viaProbReroute` for rerouting vehicles but keeping it's destination. This can be combined with closingReroute for fine-grained control over detours #18316
+  - Stop attribute 'duration' now accepts a [distribution string](Simulation/Randomness.md#specifying_distributed_input_values) #17647
+
+- netedit
+  - Added visualization toggle switch for showing start and end symbols (S, E) for polygons #17911
+  - edgeData / laneData attribute `aggregate` now permits the special value `taz` #17342
+  - data mode: Dragging the mouse will <kbd>Ctrl</kbd> is held, now moves the view #17139
+  - Polygons now support attribute "height" #18140
+  - allow setting options that are only applied during "compute with volatile" #18174
+  - vTypeDistributions now show up in type-combobox in vehicle mode #18149
+  - gui option "disable hide by zoom" is now stored in registry #16972
+  - netedit config values concerning loaded files are no longer editable. They are instead manipulated by loading files or editing the 'file' attribute of loaded elements
+  - added 'show edge parameter' to the lane context menu
+  - added 'delete' item in every context menu #15050
+  - Connection mode now allows to hide connections not originating from the current source edge to reduce clutter #16677
+  - Connection mode now also allows to toggle the 'show connections in inspect mode' toggle (for better discoverability of this feature) #16677
+  - Connection mode now allows to inspect any connection via clicking #16677
+  - Added Checkbox to enable/disable filled drawing of walking areas #17981
+  - In additional mode, during access creation, a dotted contour is drawn around viable access lanes #17091
+  - Added attribute "routeProbe" to calibrator-flows #17417
+
+- sumo-gui
+  - Added new bottom bar icons/labels that track important scenario-health metrics: The total number of vehicles that are insertion-delayed and the percentage of teleports relative to the total number of inserted vehicles #18066
+  - in meso, the edge context menu now permits to inspect lane attributes (i.e. to check lane permissions) #18265
+  - Added a context menu to the Message Window (also affects netedit) #10453
+  - When coloring roads with a brighter color, turning arrow colors are adjusted automatically for contrast #12062
+  - The coordinate display in the bottom bar now supports pasting lat,lon coordinates. The view dialog also supports lon and lat entry #11534
+  - Improved consistency of *show tooltip* buttons when multiple views are open #12420
+
+
+- duarouter
+  - vTypeDistribution can now reference an existing vType using attribute `refId` without creating a new type (similar to routeDistributions) #18178
+  - It is now possible to repair routes with stops after removing parts of a network (including busStops) with options **--repair --ignore-errors** #18133
+
+
+- netconvert
+  - Added option **--dlr-navteq.plain** for adding extra attributes in plain output #18287
+
+- polyconvert
+  - Now importing polygon height from OSM #18216
+
+- meso
+  - Added option **--meso-ltm** which activates an [improved jam-dynamics model](Simulation/Meso.md#ltm_alternative_longitudinal_model) #18203
+  - Refactored data structure to reduce running time by 5-9% #18207
+  - Now supports traffic light type 'actuated' #8735
+  - Added inductionLoop attribute `mesoTLS`. Detectors with this attribute can be used as custom detectors for actuated traffic lights (i.e. to register vehicles of a specific type) #18245
+  - Option **--queue-output** is now supported. Queue lengths are measured per segment queue based on vehicle entry order and, when **--meso-interpolate-pos** is set, on interpolated positions #18212  -
+  - Added warning when loading a network with multi-modal edges where a risk of miscalculating capacity exists #4113
+
+- traci
+  - Added function `vehicle.getShadowLaneID` #7407
+  - Added functions for getting aggregated traffic data from traci.meandata #9242
+
+- tools
+  - instantOutToEdgeData.py: added option **--poi-output** to visualize extra values and aid in debugging #18166
+  - edgeDataFromFlow.py: added option **--turn-output** to write edgeRelations for detectors that have a unique successor edge #17955
+  - edgeDataFromFlow.py: added option **--skip-incomplete** to exclude data from incomplete cross-sections #18182
+  - flow2POI.poi: added [new tool](Tools/Detector.md#flow2poipy) for visualizing detector flow #18193
+  - randomTrips.py: Now warns when routing personTrips with mode public and without pt input #18006
+  - randomTrips.py: Added option **--return-to-origin** which can be used with **--intermediate** to model return trips. #14817
+  - gtfs2pt.py now interprets extended gtfs trip modes. The default interpretation of mode 109 was changed to 'train' as this is by far the more common case. Special cases such as Berlin and Hamburg where 109 is mapped as 'light_rail' in OSM can be handled by setting the new option **--sbahn-is-light-rail** #18292
+  - gtfs2pt.py: Added option **--write-arrival** to include scheduled arrival times in the output #18306
+  - gtfs2pt.py: Now supporting extended route_types #17817
+  - diffMerge.py: [new tool](Tools/Net.md#diffmergepy) for helping to merge conflicts when trying to integrate two sets of network changes #18096
+  - flowConservation.py: [new tool](Tools/Detector.md#flowconservationpy) to sanity check edgeData around junctions #18183
+  - filterDistricts.py: added option **--min-connections** to filter out sources with to few outgoing edges and sinks with to few incoming edges #10618
+
+### Miscellaneous
+
+- traci.lane.getAllowed() now returns the complete list of allowed vehicle classes if all classes are allowed. This avoids ambiguity between having "all" or "nothing" allowed #18201
+- JuPedSim now uses it's own RNG #18153
+- UI element "Create short edge" now only shows up in JuPedSim mode #16369
+- Building SUMO requires now a C++14 compiler (e.g. gcc5 or later)
+  - SUMO will not build on a plain CentOS7 anymore (but you can still build it there if you update the compiler)
+- Windows builds (nightly and release) now use Visual Studio 2026
+- Removed stationFinder device parameter `maxChargePower`. It was never in use because the quantity in question is already defined by `device.battery.maximumChargeRate` #18275
+- As a consequence of fixing #18131, meso defaults to running with internal links if they are present in the network (which improves accuracy in route length and positioning but slightly reduces simulation speed).
+- The docker images ghcr.io/eclipse-sumo/sumo:v1_23_0 to v1_26_0 were broken and were republished #18274
+
+
+## Version 1.27.1 (25.06.2026)
+
+[Downloads](https://sumo.dlr.de/releases/1.27.1/)
 
 ### Bugfixes
 
@@ -74,7 +501,7 @@ title: ChangeLog
   - Option **--ignore-errors** can now be used to adapt public transport stops and ptlines to a reduced network #18125
 
 - od2trips
-  - Added option **--flow-output.poisson** to generate poission distributed insertions when option **--flow-output** is set. refs #18117
+  - Added option **--flow-output.poisson** to generate poisson distributed insertions when option **--flow-output** is set. refs #18117
 
 - tools
   - createScreenshotSequence.py: Added option **--relative** which interprets zoom/rotate/offset values relatively to the previous state #17974
@@ -93,6 +520,8 @@ title: ChangeLog
 - Added new [Railway scenario tutorial](Tutorials/RailwayScenario.md) #17929
 
 ## Version 1.27.0 (21.05.2026)
+
+[Downloads](https://sumo.dlr.de/releases/1.27.0/)
 
 ### Bugfixes
 
@@ -252,7 +681,7 @@ title: ChangeLog
   - remap_additionals.py: fixed crash when object has no position attribute #17711
   - edgeDataDiff.py: fixed crash on empty interval #17715
   - edgeDataDiff.py: fixed invalid output when inputs have different interval times #17716
-  - sumollib.net.getShortestPath: fixed bug where no path was found when a route had to loop back to the starting edge #17759
+  - sumolib.net.getShortestPath: fixed bug where no path was found when a route had to loop back to the starting edge #17759
   - generateStationEdges.py: Fixed invalid output when stops have spaces in their name #17932
   - createScreenshotSequence.py can now handle human-readable time #17964
   - net2geojson.py now writes valid polygons (i.e. w.r.t. orientation) #15295
@@ -292,7 +721,7 @@ title: ChangeLog
 - netedit
   - Edge attribute routingType is now supported #17095
   - Element context menu for multiple objects at the same spot now shows selection status (also in sumo-gui) #17731
-  - Phase attribute "next" automaticaly updates when adding new phases #16488
+  - Phase attribute "next" automatically updates when adding new phases #16488
   - Added 18 more tools to the menu #17950
 
 - sumo-gui
@@ -365,12 +794,14 @@ title: ChangeLog
 - Option **--netstate-dump** (also known as raw dump) is now deprecated. fcd-output has been upgraded to permit all attributes formerly only available in netstate dump. #16882
 - The OpenStreetMap Attribution of OSMWebWizard is no longer hidden behind the sidebar #17743
 - Added link to [A Free Educational Course Based on SUMO](Tutorials/index.md#external_courses_and_tutorials) #17742
-- The python modules [sumolib](https://sumo.dlr.de/pydoc/sumolib.html) and [traci](https://sumo.dlr.de/pydoc/traci.html) have now pdoc documentation.
+- The python modules [sumolib](https://sumo.dlr.de/pydoc/sumolib.html) and [traci](https://sumo.dlr.de/pydoc/traci.html) have now pydoc documentation.
 - The python module SUMOPy was superseded by hybridPY which extends the functionality and supports python 3 #17365
 - The maximum Parquet/Arrow version to use is 23.0, newer versions require a newer compiler which needs to be enabled explicitly at build time
 
 
 ## Version 1.26.0 (29.01.2026)
+
+[Downloads](https://sumo.dlr.de/releases/1.26.0/)
 
 ### Bugfixes
 

@@ -37,12 +37,12 @@
 #include <utils/common/StringUtils.h>
 #include <utils/common/MsgHandler.h>
 #include <utils/common/UtilExceptions.h>
-#include <utils/common/SystemFrame.h>
+#include <utils/sysframe/SystemFrame.h>
 #include <utils/common/RandHelper.h>
 #include <utils/common/ToString.h>
 #include <utils/distribution/Distribution_Points.h>
-#include <utils/iodevices/OutputDevice.h>
-#include <utils/iodevices/OutputDevice_String.h>
+#include <utils/common/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice_String.h>
 #include <utils/options/Option.h>
 #include <utils/options/OptionsCont.h>
 #include <utils/options/OptionsIO.h>
@@ -51,12 +51,14 @@
 #include <utils/router/AStarRouter.h>
 #include <utils/router/CHRouter.h>
 #include <utils/router/CHRouterWrapper.h>
+#include <utils/router/CCHRouter.h>
 #include <utils/xml/XMLSubSys.h>
 #include <od/ODCell.h>
 #include <od/ODDistrict.h>
 #include <od/ODDistrictCont.h>
 #include <od/ODDistrictHandler.h>
 #include <od/ODMatrix.h>
+#include <router/ROCCHMetrics.h>
 #include <router/ROEdge.h>
 #include <router/ROLoader.h>
 #include <router/RONet.h>
@@ -108,8 +110,8 @@ getTravelTime(const ROEdge* const edge, const ROVehicle* const /* veh */, double
  */
 void
 computeAllPairs(RONet& net, OptionsCont& oc) {
-    OutputDevice::createDeviceByOption("all-pairs-output");
-    OutputDevice& outFile = OutputDevice::getDeviceByOption("all-pairs-output");
+    OptionsCont::createDeviceByOption("all-pairs-output");
+    OutputDevice& outFile = OptionsCont::getDeviceByOption("all-pairs-output");
     // build the router
     typedef DijkstraRouter<ROEdge, ROVehicle> Dijkstra;
     Dijkstra router(ROEdge::getAllEdges(), oc.getBool("ignore-errors"), &getTravelTime);
@@ -176,6 +178,23 @@ computeRoutes(RONet& net, OptionsCont& oc, ODMatrix& matrix) {
             router = new CHRouterWrapper<ROEdge, ROVehicle>(
                 ROEdge::getAllEdges(), oc.getBool("ignore-errors"), &ROEdge::getTravelTimeStatic,
                 begin, end, weightPeriod, net.hasPermissions(), oc.getInt("routing-threads"));
+        } else if (routingAlgorithm == "CCH") {
+            // One weight-independent hierarchy over the union graph and one
+            // customized metric for the default vehicle's type, filled from
+            // the travel times of the current assignment iteration.
+            // ROMAAssignments resets the router after every iteration (where
+            // CH rebuilds its whole hierarchy); the reset hook flags the
+            // metric for re-customization at the next query, so every
+            // iteration routes on exactly the travel times a Dijkstra query
+            // would see. Like CH, the metric cannot follow the k shortest
+            // path penalties (see ROMAFrame::checkOptions).
+            ROCCHGraph* cchGraph = new ROCCHGraph(ROEdge::getAllEdges());
+            ROCCHMetrics::init(cchGraph, &ROEdge::getTravelTimeStatic, begin, SUMOTime_MAX);
+            SUMOAbstractRouter<ROEdge, ROVehicle>* fallback = new AStarRouter<ROEdge, ROVehicle, ROMapMatcher>(
+                ROEdge::getAllEdges(), oc.getBool("ignore-errors"), &ROEdge::getTravelTimeStatic, nullptr, net.hasPermissions());
+            router = new CCHRouter<ROEdge, ROVehicle, ROCCHGraph>(
+                cchGraph, &ROCCHMetrics::get, &ROEdge::getTravelTimeStatic,
+                oc.getBool("ignore-errors"), fallback, nullptr, &ROCCHMetrics::reset);
         } else {
             throw ProcessError(TLF("Unknown routing Algorithm '%'!", routingAlgorithm));
         }
@@ -220,11 +239,11 @@ computeRoutes(RONet& net, OptionsCont& oc, ODMatrix& matrix) {
             matrix.applyCurve(matrix.parseTimeLine(oc.getStringVector("timeline"), oc.getBool("timeline.day-in-hours")));
         }
         matrix.sortByBeginTime();
-        bool haveOutput = OutputDevice::createDeviceByOption("netload-output", "meandata");
+        bool haveOutput = OptionsCont::createDeviceByOption("netload-output", "meandata");
         ROVehicle defaultVehicle(SUMOVehicleParameter(), nullptr, net.getVehicleTypeSecure(DEFAULT_VTYPE_ID), &net);
         ROMAAssignments a(begin, end, oc.getBool("additive-traffic"), oc.getFloat("weight-adaption"),
                           oc.getInt("max-alternatives"), oc.getBool("capacities.default"), net, matrix, *router,
-                          haveOutput ? &OutputDevice::getDeviceByOption("netload-output") : nullptr);
+                          haveOutput ? &OptionsCont::getDeviceByOption("netload-output") : nullptr);
         a.resetFlows();
 #ifdef HAVE_FOX
         // this is just to init the CHRouter with the default vehicle
@@ -353,11 +372,11 @@ main(int argc, char** argv) {
         }
         SystemFrame::checkOptions(oc);
         XMLSubSys::setValidation(oc.getString("xml-validation"), oc.getString("xml-validation.net"), oc.getString("xml-validation.routes"));
-        MsgHandler::initOutputOptions();
+        SystemFrame::initOutputOptions();
         if (!ROMAFrame::checkOptions()) {
             throw ProcessError();
         }
-        RandHelper::initRandGlobal();
+        SystemFrame::initRandGlobal();
         // load data
         ROLoader loader(oc, false, false);
         net = new RONet();

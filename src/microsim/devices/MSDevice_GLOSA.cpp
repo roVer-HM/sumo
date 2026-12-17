@@ -22,7 +22,7 @@
 
 #include <utils/common/StringUtils.h>
 #include <utils/options/OptionsCont.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/vehicle/SUMOVehicle.h>
 #include <microsim/traffic_lights/MSTrafficLightLogic.h>
 #include <microsim/MSNet.h>
@@ -589,7 +589,7 @@ MSDevice_GLOSA::adaptSpeed(double distance, double /*timeToJunction*/, double ti
         }
         return;
     }
-    const double targetSpeed = x;
+    const double targetSpeed = MAX2(x, myVeh.getCarFollowModel().minNextSpeed(myVeh.getSpeed(), &myVeh));
     const double duration = MAX2(y, TS);
     solved = true;
 #ifdef DEBUG_GLOSA

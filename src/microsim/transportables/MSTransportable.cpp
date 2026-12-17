@@ -26,6 +26,7 @@
 #include <utils/vehicle/SUMOVehicleParameter.h>
 #include <utils/router/PedestrianRouter.h>
 #include <utils/router/IntermodalRouter.h>
+#include <utils/sysframe/XMLHelpers.h>
 #include <libsumo/TraCIConstants.h>
 #include <microsim/MSEdge.h>
 #include <microsim/MSLane.h>
@@ -95,7 +96,8 @@ MSTransportable::getRNG() const {
 
 int
 MSTransportable::getRNGIndex() const {
-    return getEdge()->getLanes()[0]->getRNGIndex();
+    const std::vector<MSLane*>& lanes = getEdge()->getLanes();
+    return lanes.empty() ? 0 : lanes[0]->getRNGIndex();
 }
 
 bool
@@ -133,16 +135,22 @@ MSTransportable::proceed(MSNet* net, SUMOTime time, const bool vehicleArrived) {
             priorStop->removeTransportable(this);
         }
     }
+    MSTransportableControl& tc = isPerson() ? MSNet::getInstance()->getPersonControl() : MSNet::getInstance()->getContainerControl();
     if (myStep != myPlan->end()) {
         if ((*myStep)->getStageType() == MSStageType::WALKING && (prior->getStageType() != MSStageType::ACCESS || prior->getDestination() != (*myStep)->getFromEdge())) {
             checkAccess(prior, false);
         } else if ((*myStep)->getStageType() == MSStageType::WAITING && prior->getStageType() == MSStageType::WAITING && prior->getDestination() != (*myStep)->getFromEdge()) {
             checkAccess(prior, false);
         }
-        (*myStep)->proceed(net, this, time, prior);
-        return true;
+        if ((*myStep)->proceed(net, this, time, prior)) {
+            return true;
+        } else {
+            // some problem was encountered
+            tc.addArrived();
+            return false;
+        }
     } else {
-        MSNet::getInstance()->getPersonControl().addArrived();
+        tc.addArrived();
         return false;
     }
 }
@@ -285,7 +293,7 @@ MSTransportable::routeOutput(OutputDevice& os, const bool withRouteLength) const
         stage->routeOutput(myAmPerson, os, withRouteLength, previous, withTiming);
         previous = stage;
     }
-    myParameter->writeParams(os);
+    XMLHelpers::writeParams(os, *myParameter);
     os.closeTag();
     os.lf();
 }
@@ -501,7 +509,10 @@ MSTransportable::getUpcomingEdgeIDs() const {
     std::set<SUMOTrafficObject::NumericalID> result;
     for (auto step = myStep; step != myPlan->end(); ++step) {
         for (const MSEdge* const e : (*step)->getEdges()) {
-            result.insert(e->getNumericalID());
+            if (e != nullptr) {
+                // catch incomplete rides
+                result.insert(e->getNumericalID());
+            }
         }
     }
     return result;
@@ -659,6 +670,13 @@ MSTransportable::getRoutingMode() const {
     return libsumo::ROUTING_MODE_DEFAULT;
 }
 
+
+void
+MSTransportable::setRoutingMode(int value) {
+    /// @todo: allow configuring routing mode
+    UNUSED_PARAMETER(value);
+}
+
 void
 MSTransportable::saveState(OutputDevice& out) {
     // this saves lots of departParameters which are only needed for transportables that did not yet depart
@@ -710,7 +728,7 @@ MSTransportable::loadState(const std::string& state) {
         MSStage* prior = *(myPlan->begin() + priorIndex);
         myStep = myPlan->begin() + priorIndex + 1;
         bool waitAtStop = prior->getDestinationStop() != nullptr
-            && &prior->getDestinationStop()->getLane().getEdge() != prior->getDestination();
+                          && &prior->getDestinationStop()->getLane().getEdge() != prior->getDestination();
         checkAccess(prior, waitAtStop);
         //std::cout << " step=" << step << " i=" << getCurrentStageIndex() << " stage=" << getStageSummary(true) << "\n";
     } else {

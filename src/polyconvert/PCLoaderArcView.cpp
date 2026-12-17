@@ -27,7 +27,7 @@
 #include <utils/common/StringUtils.h>
 #include <utils/options/OptionsCont.h>
 #include <utils/geom/GeomHelper.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/sysframe/GeoConvHelper.h>
 #include <utils/common/RGBColor.h>
 #include <polyconvert/PCPolyContainer.h>
 #include <polyconvert/PCTypeMap.h>
@@ -42,6 +42,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
+#include <gdal_version.h>
 #include <ogrsf_frmts.h>
 #if __GNUC__ > 3
 #pragma GCC diagnostic pop

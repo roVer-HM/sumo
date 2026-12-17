@@ -52,10 +52,10 @@ struct GUIVisualizationTextSettings {
     GUIVisualizationTextSettings(bool _show, double _size, RGBColor _color, RGBColor _bgColor = RGBColor(128, 0, 0, 0), bool _constSize = true, bool _onlySelected = false);
 
     /// @brief equality comparator
-    bool operator==(const GUIVisualizationTextSettings& other);
+    bool operator==(const GUIVisualizationTextSettings& other) const;
 
     /// @brief inequality comparator
-    bool operator!=(const GUIVisualizationTextSettings& other);
+    bool operator!=(const GUIVisualizationTextSettings& other) const;
 
     /// @brief print values in output device
     void print(OutputDevice& dev, const std::string& name) const;
@@ -93,10 +93,10 @@ struct GUIVisualizationRainbowSettings {
                                     double _neutralThreshold, bool _fixRange, int _rainboScheme);
 
     /// @brief equality comparator
-    bool operator==(const GUIVisualizationRainbowSettings& other);
+    bool operator==(const GUIVisualizationRainbowSettings& other) const;
 
     /// @brief inequality comparator
-    bool operator!=(const GUIVisualizationRainbowSettings& other);
+    bool operator!=(const GUIVisualizationRainbowSettings& other) const;
 
     /// @brief print values in output device
     void print(OutputDevice& dev, const std::string& name) const;
@@ -132,10 +132,10 @@ struct GUIVisualizationSizeSettings {
     double getExaggeration(const GUIVisualizationSettings& s, const GUIGlObject* o, double factor = 20) const;
 
     /// @brief equality comparator
-    bool operator==(const GUIVisualizationSizeSettings& other);
+    bool operator==(const GUIVisualizationSizeSettings& other) const;
 
     /// @brief inequality comparator
-    bool operator!=(const GUIVisualizationSizeSettings& other);
+    bool operator!=(const GUIVisualizationSizeSettings& other) const;
 
     /// @brief print values in output device
     void print(OutputDevice& dev, const std::string& name) const;
@@ -161,10 +161,10 @@ struct GUIVisualizationColorSettings {
     GUIVisualizationColorSettings();
 
     /// @brief equality comparator
-    bool operator==(const GUIVisualizationColorSettings& other);
+    bool operator==(const GUIVisualizationColorSettings& other) const;
 
     /// @brief inequality comparator
-    bool operator!=(const GUIVisualizationColorSettings& other);
+    bool operator!=(const GUIVisualizationColorSettings& other) const;
 
     /// @brief basic selection color
     RGBColor selectionColor;
@@ -541,10 +541,10 @@ struct GUIVisualizationWidthSettings {
     GUIVisualizationWidthSettings();
 
     /// @brief equality comparator
-    bool operator==(const GUIVisualizationWidthSettings& other);
+    bool operator==(const GUIVisualizationWidthSettings& other) const;
 
     /// @brief inequality comparator
-    bool operator!=(const GUIVisualizationWidthSettings& other);
+    bool operator!=(const GUIVisualizationWidthSettings& other) const;
 
     /// @brief width for trips
     double tripWidth;
@@ -624,7 +624,7 @@ public:
     };
 
     /// @brief constructor
-    GUIVisualizationSettings(const std::string& _name, bool _netedit = false);
+    GUIVisualizationSettings(FXApp* app, const std::string& _name, bool _netedit = false);
 
     /// @brief check if draw junction
     bool checkDrawJunction(const Boundary& b, const bool selected) const;
@@ -686,7 +686,7 @@ public:
     GUIScaleScheme& getLaneEdgeScaleScheme();
 
     /// @brief Comparison operator
-    bool operator==(const GUIVisualizationSettings& vs2);
+    bool operator==(const GUIVisualizationSettings& vs2) const;
 
     /// @brief map from LinkState to color constants
     static const RGBColor& getLinkColor(const LinkState& ls, bool realistic = false);
@@ -694,7 +694,7 @@ public:
     /// @brief return an angle that is suitable for reading text aligned with the given angle (degrees)
     double getTextAngle(double objectAngle) const;
 
-    /// @brief return wether the text was flipped for reading at the given angle
+    /// @brief return whether the text was flipped for reading at the given angle
     bool flippedTextAngle(double objectAngle) const;
 
     /// @brief return the detail level

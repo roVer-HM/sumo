@@ -238,23 +238,6 @@ public:
         }
     }
 
-    /// @brief Saves the lane change relevant vehicles, which are currently on neighboring lanes in the given direction
-    ///        (as detected in wantsChangeSublane()). -> SL2015 case
-    void saveNeighbors(const int dir, const MSLeaderDistanceInfo& followers, const MSLeaderDistanceInfo& leaders);
-
-    /// @brief Saves the lane change relevant vehicles, which are currently on neighboring lanes in the given direction
-    ///        (as detected in wantsChange()). -> LC2013 case
-    void saveNeighbors(const int dir, const std::pair<MSVehicle* const, double>& follower, const std::pair<MSVehicle* const, double>& leader);
-
-    /// @brief Clear info on neighboring vehicle from previous step
-    void clearNeighbors();
-
-    /// @brief Returns the neighboring, lc-relevant followers for the last step in the requested direction
-    const std::shared_ptr<MSLeaderDistanceInfo> getFollowers(const int dir);
-
-    /// @brief Returns the neighboring, lc-relevant leaders for the last step in the requested direction
-    const std::shared_ptr<MSLeaderDistanceInfo> getLeaders(const int dir);
-
     int& getCanceledState(const int dir) {
         if (dir == -1) {
             return myCanceledStateRight;
@@ -275,7 +258,8 @@ public:
     void setLeaderGaps(const MSLeaderDistanceInfo& vehicles);
     void setOrigLeaderGaps(const MSLeaderDistanceInfo& vehicles);
 
-    virtual void prepareStep();
+    /// @brief rng belongs to the lane that moves the vehicle (not the lane it just entered)
+    virtual void prepareStep(SumoRNG* rng);
 
     /** @brief Called to examine whether the vehicle wants to change
      * using the given laneOffset.
@@ -648,6 +632,16 @@ public:
     /// @brief return speed for helping a vehicle that is blocked from changing
     double getCooperativeHelpSpeed(const MSLane* lane, double distToLaneEnd) const;
 
+    SUMOTime getCooperativeHelpTime() const {
+        return myCooperativeHelpTime;
+    }
+    double getCooperativeHelpThreshold() const {
+        return myCooperativeHelpThreshold;
+    }
+    double getCooperativeMinSpeed() const {
+        return myCooperativeMinSpeed;
+    }
+
     static const double NO_NEIGHBOR;
     static const double UNDEFINED_LOOKAHEAD;
 
@@ -670,7 +664,7 @@ protected:
      *         where operation on the speed in the next sim step had to be replaced by acceleration
      *         throughout the next action step.
      */
-    void addLCSpeedAdvice(const double vSafe, bool ownAdvice = true);
+    void addLCSpeedAdvice(const double vSafe, int flag);
 
     bool canOvertakeRight(const MSVehicle* const nv, const double dist, const double maxSpeedDiff, const double helpOvertakeSpeed, double& vSafe, double& deltaV) const;
 
@@ -691,14 +685,6 @@ protected:
     int myCanceledStateRight;
     int myCanceledStateCenter;
     int myCanceledStateLeft;
-
-    /// @brief Cached info on lc-relevant neighboring vehicles
-    /// @{
-    std::shared_ptr<MSLeaderDistanceInfo> myLeftFollowers;
-    std::shared_ptr<MSLeaderDistanceInfo> myLeftLeaders;
-    std::shared_ptr<MSLeaderDistanceInfo> myRightFollowers;
-    std::shared_ptr<MSLeaderDistanceInfo> myRightLeaders;
-    /// @}
 
     /// @brief the current lateral speed
     double mySpeedLat;
@@ -801,6 +787,10 @@ protected:
     double myAssertive;
     // @brief brake for blocked vehicles after they have been waiting for the given time
     SUMOTime myCooperativeHelpTime;
+    // @brief adjust speed cooperatively for vehicles that are not much slower and that are not currently blocked longer than myCooperativeHelpTime
+    double myCooperativeHelpThreshold;
+    // @brief adjust speed cooperatively unless the ego speed would drop below the given relative speed
+    double myCooperativeMinSpeed;
 
     /// @brief whether this vehicle is driving with special permissions and behavior
     bool myHaveBlueLight;
@@ -810,9 +800,9 @@ protected:
     void initLastLaneChangeOffset(int dir);
 
     /* @brief vector of LC-related acceleration recommendations combined with a
-     * boolean to indicate whether the advice is from ego or someone else.
+     * bitset to indicate who the advice came from and to which direction it applies
      * Filled in wantsChange() and applied in patchSpeed() */
-    std::vector<std::pair<double, bool> > myLCAccelerationAdvices;
+    std::vector<std::pair<double, int> > myLCAccelerationAdvices;
 
     /// @brief whether overtaking on the right is permitted
     static bool myAllowOvertakingRight;

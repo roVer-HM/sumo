@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- generated on 2025-11-14T15:06:47.363899+01:00 by Eclipse SUMO marouter v1_25_0+0045-28a3daf62ee
+<!-- generated on 2026-10-25T07:05:17.172039+01:00 by Eclipse SUMO marouter v1_28_0+0202-00ab3302464d
 -->
 
 <marouterConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/marouterConfiguration.xsd">
@@ -39,7 +39,7 @@
         <!-- Determines where to load PHEMlight definitions from -->
         <phemlight-path value="./PHEMlight/" type="FILE"/>
 
-        <!-- Enable fleet age modelling with the given reference year in PHEMlight5 -->
+        <!-- Enable fleet age modeling with the given reference year in PHEMlight5 -->
         <phemlight-year value="0" type="INT"/>
 
         <!-- Set ambient temperature to correct NOx emissions in PHEMlight5 -->
@@ -120,8 +120,8 @@
         <!-- Defines the standard output format if not derivable from the file name (&apos;xml&apos;, &apos;csv&apos;, &apos;parquet&apos;) -->
         <output.format value="xml" type="STR"/>
 
-        <!-- How to derive column headers from attribute names (&apos;none&apos;, &apos;tag&apos;, &apos;auto&apos;, &apos;plain&apos;) -->
-        <output.column-header value="tag" type="STR"/>
+        <!-- How to derive column headers from attribute names (&apos;none&apos;, &apos;tag&apos;, &apos;auto&apos;, &apos;plain&apos;, &apos;full&apos;) -->
+        <output.column-header value="auto" type="STR"/>
 
         <!-- Separator in CSV output -->
         <output.column-separator value=";" type="STR"/>
@@ -153,7 +153,7 @@
         <!-- The number of parallel execution threads used for routing -->
         <routing-threads value="0" type="INT"/>
 
-        <!-- Select among routing algorithms [&apos;dijkstra&apos;, &apos;astar&apos;, &apos;CH&apos;, &apos;CHWrapper&apos;] -->
+        <!-- Select among routing algorithms [&apos;dijkstra&apos;, &apos;astar&apos;, &apos;CH&apos;, &apos;CHWrapper&apos;, &apos;CCH&apos;] -->
         <routing-algorithm value="dijkstra" type="STR"/>
 
         <!-- Comma separated list of param keys to compare for additional restrictions -->

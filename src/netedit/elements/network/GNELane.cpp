@@ -167,6 +167,8 @@ GNELane::GNELane(GNEEdge* edge, const int index) :
     myLane2laneConnections(this) {
     // set parents
     setParent<GNEEdge*>(edge);
+    // this is needed for open edge popup menu
+    setGLObjectParent(edge);
     // update centering boundary without updating grid
     updateCenteringBoundary(false);
 }
@@ -316,6 +318,7 @@ GNELane::updateGeometry() {
         // Update outgoings connections of this lane
         const auto outGoingConnections = getGNEOutcomingConnections();
         for (const auto& connection : outGoingConnections) {
+            connection->markConnectionGeometryDeprecated();
             connection->updateGeometry();
         }
     }
@@ -370,8 +373,13 @@ GNELane::checkDrawRelatedContour() const {
     // check opened popup
     if (myNet->getViewNet()->getPopup()) {
         return myNet->getViewNet()->getPopup()->getGLObject() == this;
+    } else if (myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork() && (myNet->getViewNet()->getEditModes().networkEditMode == NetworkEditMode::NETWORK_ADDITIONAL)) {
+        // check if we're creating a access
+        const auto templateAC = myNet->getViewNet()->getViewParent()->getAdditionalFrame()->getAdditionalTagSelector()->getCurrentTemplateAC();
+        return (templateAC && (templateAC->getTagProperty()->getTag() == SUMO_TAG_ACCESS) && (getAttribute(SUMO_ATTR_ALLOW) == "pedestrian"));
+    } else {
+        return false;
     }
-    return false;
 }
 
 
@@ -522,6 +530,12 @@ GNELane::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     } else {
         GUIDesigns::buildFXMenuCommand(ret, TL("Add Edge To Selected"), GUIIconSubSys::getIcon(GUIIcon::FLAG_PLUS), myNet->getViewNet(), MID_GNE_ADDSELECT_EDGE);
     }
+    // add separator
+    new FXMenuSeparator(ret);
+    // delete lane
+    if (myNet->getViewNet()->getEditModes().isCurrentSupermodeNetwork()) {
+        GUIDesigns::buildFXMenuCommand(ret, TL("Delete"), GUIIconSubSys::getIcon(GUIIcon::MODEDELETE), myNet->getViewNet(), MID_DELETE);
+    }
     // stop if we're in data mode
     if (myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand()) {
         return ret;
@@ -530,7 +544,10 @@ GNELane::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) {
     new FXMenuSeparator(ret);
     if (editMode != NetworkEditMode::NETWORK_TLS) {
         // build show parameters menu
-        buildShowParamsPopupEntry(ret);
+        GUIDesigns::buildFXMenuCommand(ret, TL("Show lane Parameter"), GUIIconSubSys::getIcon(GUIIcon::APP_TABLE), ret, MID_SHOWPARS);
+        GUIDesigns::buildFXMenuCommand(ret, TL("Show edge Parameter"), GUIIconSubSys::getIcon(GUIIcon::APP_TABLE), ret, MID_SHOWPARS_PARENT);
+        // add separator
+        new FXMenuSeparator(ret);
         // build position copy entry
         buildPositionCopyEntry(ret, app);
     }
@@ -1020,13 +1037,13 @@ GNELane::drawLane(const GUIVisualizationSettings& s, const double layer) const {
         // check if draw details
         if (myDrawingConstants->getDetail() <= GUIVisualizationSettings::Detail::LaneDetails) {
             // draw markings
-            drawMarkingsAndBoundings(s);
+            drawMarkingsAndBoundings(s, laneColor);
             // Draw direction indicators
             drawDirectionIndicators(s);
             // draw lane textures
             drawTextures(s);
             // draw lane arrows
-            drawArrows(s);
+            drawArrows(s, laneColor);
             // draw link numbers
             drawLinkNo(s);
             // draw TLS link numbers
@@ -1080,7 +1097,7 @@ GNELane::drawShapeEdited(const GUIVisualizationSettings& s) const {
         GUIGeometry::drawGeometryPoints(myDrawingConstants->getDetail(), myLaneGeometry.getShape(),
                                         s.colorSettings.editShapeColor.changedBrightness(-32),
                                         s.neteditSizeSettings.laneGeometryPointRadius, 1,
-                                        myNet->getViewNet()->getNetworkViewOptions().editingElevation());
+                                        true, myNet->getViewNet()->getNetworkViewOptions().editingElevation());
         // Pop shape edited matrix
         GLHelper::popMatrix();
     }
@@ -1109,9 +1126,11 @@ GNELane::drawChildren(const GUIVisualizationSettings& s) const {
 
 
 void
-GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s) const {
+GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s, const RGBColor& laneColor) const {
     // check conditions
     if (s.laneShowBorders && !myDrawingConstants->drawAsRailway()) {
+        const RGBColor currentLaneColor = laneColor.isValid() ? laneColor : setLaneColor(s);
+        const RGBColor defaultMarkingColor = currentLaneColor.getContrastingColor();
         // check if this is the last lane (note: First lane is the lane more far of the edge's center)
         const bool firstlane = (myIndex == 0);
         const bool lastLane = (myIndex == (getParentEdges().front()->getNBEdge()->getNumLanes() - 1));
@@ -1123,7 +1142,7 @@ GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s) const {
         const bool changeRightCurrent = firstlane ? true : getParentEdges().front()->getNBEdge()->allowsChangingRight(myIndex, SVC_PASSENGER);
         const bool changeLeftBot = firstlane ? true : getParentEdges().front()->getNBEdge()->allowsChangingLeft(myIndex - 1, SVC_PASSENGER);
         // save current color
-        const auto currentColor = GLHelper::getColor();
+        const auto currentColor = currentLaneColor;
         // separator offsets
         const double topSeparatorOffset = myDrawingConstants->getOffset() + (myDrawingConstants->getDrawingWidth() * -1) + separatorWidth;
         const double botSeparatorOffset = myDrawingConstants->getOffset() + myDrawingConstants->getDrawingWidth() - separatorWidth;
@@ -1134,12 +1153,12 @@ GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s) const {
         // continue depending of lanes
         if (myDrawingConstants->drawSuperposed() || (firstlane && lastLane)) {
             // draw top and bot separator only
-            GLHelper::setColor(RGBColor::WHITE);
+            GLHelper::setColor(defaultMarkingColor);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, topSeparatorOffset);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, botSeparatorOffset);
         } else if (firstlane) {
             // draw top separator
-            GLHelper::setColor((changeLeftCurrent && changeRightTop) ? RGBColor::WHITE : RGBColor::ORANGE);
+            GLHelper::setColor((changeLeftCurrent && changeRightTop) ? defaultMarkingColor : RGBColor::ORANGE);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, topSeparatorOffset);
             // check if draw inverse marking
             if (changeLeftCurrent) {
@@ -1148,14 +1167,14 @@ GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s) const {
                                               3, 6, topSeparatorOffset, true, true, s.lefthand, 1);
             }
             // draw bot separator
-            GLHelper::setColor(RGBColor::WHITE);
+            GLHelper::setColor(defaultMarkingColor);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, botSeparatorOffset);
         } else if (lastLane) {
             // draw top separator
-            GLHelper::setColor(RGBColor::WHITE);
+            GLHelper::setColor(defaultMarkingColor);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, topSeparatorOffset);
             // draw bot separator
-            GLHelper::setColor((changeRightCurrent && changeLeftBot) ? RGBColor::WHITE : RGBColor::ORANGE);
+            GLHelper::setColor((changeRightCurrent && changeLeftBot) ? defaultMarkingColor : RGBColor::ORANGE);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, botSeparatorOffset);
             // check if draw inverse marking
             if (changeRightCurrent) {
@@ -1165,7 +1184,7 @@ GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s) const {
             }
         } else {
             // draw top separator
-            GLHelper::setColor((changeLeftCurrent && changeRightTop) ? RGBColor::WHITE : RGBColor::ORANGE);
+            GLHelper::setColor((changeLeftCurrent && changeRightTop) ? defaultMarkingColor : RGBColor::ORANGE);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, topSeparatorOffset);
             // check if draw inverse marking
             if (changeLeftCurrent) {
@@ -1174,7 +1193,7 @@ GNELane::drawMarkingsAndBoundings(const GUIVisualizationSettings& s) const {
                                               3, 6, topSeparatorOffset, true, true, s.lefthand, 1);
             }
             // draw bot separator
-            GLHelper::setColor((changeRightCurrent && changeLeftBot) ? RGBColor::WHITE : RGBColor::ORANGE);
+            GLHelper::setColor((changeRightCurrent && changeLeftBot) ? defaultMarkingColor : RGBColor::ORANGE);
             GUIGeometry::drawGeometry(myDrawingConstants->getDetail(), myLaneGeometry, separatorWidth, botSeparatorOffset);
             // check if draw inverse marking
             if (changeRightCurrent) {
@@ -1264,8 +1283,9 @@ GNELane::drawTLSLinkNo(const GUIVisualizationSettings& s) const {
 
 
 void
-GNELane::drawArrows(const GUIVisualizationSettings& s) const {
+GNELane::drawArrows(const GUIVisualizationSettings& s, const RGBColor& laneColor) const {
     if (s.showLinkDecals && getParentEdges().front()->getToJunction()->isLogicValid()) {
+        const RGBColor currentLaneColor = laneColor.isValid() ? laneColor : setLaneColor(s);
         // calculate begin, end and rotation
         const Position& begin = myLaneGeometry.getShape()[-2];
         const Position& end = myLaneGeometry.getShape().back();
@@ -1276,9 +1296,9 @@ GNELane::drawArrows(const GUIVisualizationSettings& s) const {
         glTranslated(0, 0, 3);
         // change color depending of spreadSuperposed
         if (myDrawingConstants->drawSuperposed()) {
-            GLHelper::setColor(RGBColor::CYAN);
+            GLHelper::setColor(currentLaneColor.getBrightness() > 180 ? RGBColor::CYAN.changedBrightness(-160) : RGBColor::CYAN);
         } else {
-            GLHelper::setColor(RGBColor::WHITE);
+            GLHelper::setColor(currentLaneColor.getContrastingColor());
         }
         // move to end
         glTranslated(end.x(), end.y(), 0);
@@ -1851,7 +1871,7 @@ GNELane::drawStartEndGeometryPoints(const GUIVisualizationSettings& s) const {
         // move to shape start position
         glTranslated(customShape.front().x(), customShape.front().y(), 0.1);
         // draw circle
-        GLHelper::drawFilledCircleDetailled(myDrawingConstants->getDetail(), circleWidth);
+        GLHelper::drawFilledCircleDetailed(myDrawingConstants->getDetail(), circleWidth);
         // draw s depending of detail
         if (myDrawingConstants->getDetail() <= GUIVisualizationSettings::Detail::Text) {
             // move top
@@ -1876,7 +1896,7 @@ GNELane::drawStartEndGeometryPoints(const GUIVisualizationSettings& s) const {
         // move to end position
         glTranslated(customShape.back().x(), customShape.back().y(), 0.1);
         // draw filled circle
-        GLHelper::drawFilledCircleDetailled(myDrawingConstants->getDetail(), circleWidth);
+        GLHelper::drawFilledCircleDetailed(myDrawingConstants->getDetail(), circleWidth);
         // draw "e" depending of detail
         if (myDrawingConstants->getDetail() <= GUIVisualizationSettings::Detail::Text) {
             // move top

@@ -26,10 +26,10 @@
 #include <map>
 #include <vector>
 #include <iostream>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include <utils/xml/SUMOSAXHandler.h>
 #include <utils/xml/SUMOXMLDefinitions.h>
-#include <utils/geom/GeoConvHelper.h>
+#include <utils/sysframe/GeoConvHelper.h>
 #include <utils/common/FileHelpers.h>
 #include <utils/common/MsgHandler.h>
 #include <utils/common/StringTokenizer.h>
@@ -38,7 +38,7 @@
 #include <utils/vehicle/SUMOVehicleParserHelper.h>
 #include <utils/xml/SUMOSAXReader.h>
 #include <utils/xml/XMLSubSys.h>
-#include <utils/iodevices/OutputDevice_String.h>
+#include <utils/common/iodevices/OutputDevice_String.h>
 #include "RONet.h"
 #include "ROEdge.h"
 #include "ROLane.h"
@@ -264,8 +264,11 @@ RORouteHandler::myStartElement(int element,
                 myActiveContainerPlanSize++;
                 break;
             case SUMO_TAG_FLOW:
-                myActiveRouteProbability = DEFAULT_VEH_PROB;
-                parseFromViaTo((SumoXMLTag)element, attrs, ok);
+                // The base handler skips calibrator flows.
+                if (myVehicleParameter != nullptr) {
+                    myActiveRouteProbability = DEFAULT_VEH_PROB;
+                    parseFromViaTo((SumoXMLTag)element, attrs, ok);
+                }
                 break;
             case SUMO_TAG_TRIP:
                 myActiveRouteProbability = DEFAULT_VEH_PROB;
@@ -629,6 +632,7 @@ RORouteHandler::closeVehicle() {
     // get the vehicle id
     if (myVehicleParameter->departProcedure == DepartDefinition::GIVEN && myVehicleParameter->depart < myBegin) {
         mySkippedVehicles.insert(myVehicleParameter->id);
+        myNet.routeSkipped();
         return;
     }
     // get vehicle type
@@ -672,14 +676,31 @@ RORouteHandler::closeVehicle() {
 
 void
 RORouteHandler::closeVType() {
-    if (myNet.addVehicleType(myCurrentVType)) {
-        if (myCurrentVTypeDistribution != nullptr) {
-            myCurrentVTypeDistribution->add(myCurrentVType, myCurrentVType->defaultProbability);
+    if (myCurrentVTypeRef.empty()) {
+        myNet.addVehicleType(myCurrentVType);
+        if (OptionsCont::getOptions().isSet("restriction-params")) {
+            const std::vector<std::string> paramKeys = OptionsCont::getOptions().getStringVector("restriction-params");
+            myCurrentVType->cacheParamRestrictions(paramKeys);
         }
     }
-    if (OptionsCont::getOptions().isSet("restriction-params")) {
-        const std::vector<std::string> paramKeys = OptionsCont::getOptions().getStringVector("restriction-params");
-        myCurrentVType->cacheParamRestrictions(paramKeys);
+    if (myCurrentVTypeDistribution != nullptr) {
+        if (myCurrentVTypeRef.empty()) {
+            myCurrentVTypeDistribution->add(myCurrentVType, myCurrentVType->defaultProbability);
+        } else {
+            const RandomDistributor<SUMOVTypeParameter*>* const dist = myNet.getVTypeDistribution(myCurrentVTypeRef);
+            if (dist != nullptr) {
+                const double distProb = (myCurrentVTypeProbability >= 0 ? myCurrentVTypeProbability : 1) / dist->getOverallProb();
+                std::vector<double>::const_iterator probIt = dist->getProbs().begin();
+                for (SUMOVTypeParameter* const type : dist->getVals()) {
+                    myCurrentVTypeDistribution->add(type, distProb * *probIt);
+                    probIt++;
+                }
+            } else {
+                SUMOVTypeParameter* const type = myNet.getVehicleTypeSecure(myCurrentVTypeRef);
+                double probability = myCurrentVTypeProbability >= 0 ? myCurrentVTypeProbability : type->defaultProbability;
+                myCurrentVTypeDistribution->add(type, probability);
+            }
+        }
     }
     myCurrentVType = nullptr;
 }
@@ -704,6 +725,8 @@ RORouteHandler::closePerson() {
             checkLastDepart();
             registerLastDepart();
         }
+    } else {
+        myNet.routeSkipped();
     }
     deleteActivePlanAndVehicleParameter();
 }
@@ -772,6 +795,10 @@ RORouteHandler::closePersonFlow() {
 
 void
 RORouteHandler::addFlowPerson(const std::string& typeID, SUMOTime depart, const std::string& baseID, int i) {
+    if (myVehicleParameter->departProcedure == DepartDefinition::GIVEN && depart < myBegin) {
+        myNet.routeSkipped();
+        return;
+    }
     SUMOVehicleParameter pars = *myVehicleParameter;
     pars.id = baseID + "." + toString(i);
     pars.depart = depart;
@@ -841,6 +868,7 @@ RORouteHandler::closeFlow() {
     while (myVehicleParameter->repetitionTotalOffset < offsetToBegin) {
         myVehicleParameter->incrementFlow(1);
         if (myVehicleParameter->repetitionsDone == myVehicleParameter->repetitionNumber) {
+            myNet.routeSkipped();
             delete myVehicleParameter;
             myVehicleParameter = nullptr;
             return;
@@ -883,51 +911,13 @@ RORouteHandler::closeTrip() {
 
 const SUMOVehicleParameter::Stop*
 RORouteHandler::retrieveStoppingPlace(const SUMOSAXAttributes& attrs, const std::string& errorSuffix, std::string& id, const SUMOVehicleParameter::Stop* stopParam) {
-    // dummy stop parameter to hold the attributes
-    SUMOVehicleParameter::Stop stop;
-    if (stopParam != nullptr) {
-        stop = *stopParam;
-    } else {
-        bool ok = true;
-        stop.busstop = attrs.getOpt<std::string>(SUMO_ATTR_BUS_STOP, nullptr, ok, "");
-        stop.busstop = attrs.getOpt<std::string>(SUMO_ATTR_TRAIN_STOP, nullptr, ok, stop.busstop); // alias
-        stop.chargingStation = attrs.getOpt<std::string>(SUMO_ATTR_CHARGING_STATION, nullptr, ok, "");
-        stop.overheadWireSegment = attrs.getOpt<std::string>(SUMO_ATTR_OVERHEAD_WIRE_SEGMENT, nullptr, ok, "");
-        stop.containerstop = attrs.getOpt<std::string>(SUMO_ATTR_CONTAINER_STOP, nullptr, ok, "");
-        stop.parkingarea = attrs.getOpt<std::string>(SUMO_ATTR_PARKING_AREA, nullptr, ok, "");
-    }
     const SUMOVehicleParameter::Stop* toStop = nullptr;
-    if (stop.busstop != "") {
-        toStop = myNet.getStoppingPlace(stop.busstop, SUMO_TAG_BUS_STOP);
-        id = stop.busstop;
+    SumoXMLTag tag = SUMO_TAG_NOTHING;
+    SUMOVehicleParserHelper::parseStopTag(attrs, stopParam, tag, id);
+    if (tag != SUMO_TAG_NOTHING) {
+        toStop = myNet.getStoppingPlace(id, tag);
         if (toStop == nullptr) {
-            WRITE_ERROR("The busStop '" + stop.busstop + "' is not known" + errorSuffix);
-        }
-    } else if (stop.containerstop != "") {
-        toStop = myNet.getStoppingPlace(stop.containerstop, SUMO_TAG_CONTAINER_STOP);
-        id = stop.containerstop;
-        if (toStop == nullptr) {
-            WRITE_ERROR("The containerStop '" + stop.containerstop + "' is not known" + errorSuffix);
-        }
-    } else if (stop.parkingarea != "") {
-        toStop = myNet.getStoppingPlace(stop.parkingarea, SUMO_TAG_PARKING_AREA);
-        id = stop.parkingarea;
-        if (toStop == nullptr) {
-            WRITE_ERROR("The parkingArea '" + stop.parkingarea + "' is not known" + errorSuffix);
-        }
-    } else if (stop.chargingStation != "") {
-        // ok, we have a charging station
-        toStop = myNet.getStoppingPlace(stop.chargingStation, SUMO_TAG_CHARGING_STATION);
-        id = stop.chargingStation;
-        if (toStop == nullptr) {
-            WRITE_ERROR("The chargingStation '" + stop.chargingStation + "' is not known" + errorSuffix);
-        }
-    } else if (stop.overheadWireSegment != "") {
-        // ok, we have an overhead wire segment
-        toStop = myNet.getStoppingPlace(stop.overheadWireSegment, SUMO_TAG_OVERHEAD_WIRE_SEGMENT);
-        id = stop.overheadWireSegment;
-        if (toStop == nullptr) {
-            WRITE_ERROR("The overhead wire segment '" + stop.overheadWireSegment + "' is not known" + errorSuffix);
+            myErrorOutput->inform(TLF("The % '%' is not known%", toString(tag), id, errorSuffix));
         }
     }
     return toStop;
@@ -1321,6 +1311,20 @@ RORouteHandler::retrieveEdge(const std::string& id) {
     return myNet.getEdge(id);
 }
 
+
+const SUMOVTypeParameter*
+RORouteHandler::getVTypeParameter(const std::string& refid) {
+    if (refid == "") {
+        return nullptr;
+    }
+    if (!myNet.knowsVType(refid)) {
+        myErrorOutput->inform(TLF("Unknown vehicle type '%'.", refid));
+        return nullptr;
+    }
+    return myNet.getVehicleTypeSecure(refid);
+}
+
+
 bool
 RORouteHandler::checkLastDepart() {
     if (!myUnsortedInput) {
@@ -1328,5 +1332,6 @@ RORouteHandler::checkLastDepart() {
     }
     return true;
 }
+
 
 /****************************************************************************/

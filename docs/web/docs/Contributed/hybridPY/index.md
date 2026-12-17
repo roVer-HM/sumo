@@ -7,7 +7,7 @@ hybridPY (formerly known as SUMOPy). hybridPY is intended to expand the user-bas
 micro-simulator SUMO by providing a user-friendly, yet flexible
 simulation suite. The original publication related to SUMOPy can be
 found at the [University of Bologna](https://web.archive.org/web/20181101145057/https://campus.unibo.it/200538/1/Research-A-Choudhry-657079-.pdf)
-and in the [proceedings of the SUMO2013](https://sumo.dlr.de/2013/SUMO2013_15-17May%202013_Berlin-Adlershof.pdf).
+and in the [proceedings of the SUMO2013](https://elib.dlr.de/97715/1/Proceeding_SUMO2013_15-17May%202013_Berlin-Adlershof.pdf).
 
 A further scope of hybridPY is to manage the huge amount of data necessary
 to run complex multi-modal simulations. This includes different demand
@@ -93,7 +93,7 @@ sudo apt-get install  python3-wxgtk4.0 python3-wxgtk-webview4.0 python3-wxgtk-me
 
 # Getting started
 
-The GUI of hybridPY can be launched by double clicking on hybridpy or executing the following command on thje command line:
+The GUI of hybridPY can be launched by double clicking on hybridpy or executing the following command on the command line:
 
 ```
 python hybridpy
@@ -108,4 +108,4 @@ information.
 ![fig_hybridpy_gui_main.png](../../images/Fig_hybridpy_gui_main.png
 "hybridpy main window with object browser, network editor and main menu")
 
-From the scenario window previously safed scenarios can be opened and simulated with one of the methods found in the simulation menu.
+From the scenario window, previously saved scenarios can be opened and simulated with one of the methods found in the simulation menu.

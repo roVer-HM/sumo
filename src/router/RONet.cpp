@@ -31,7 +31,7 @@
 #include <utils/common/StringUtils.h>
 #include <utils/common/RandHelper.h>
 #include <utils/common/SUMOVehicleClass.h>
-#include <utils/iodevices/OutputDevice.h>
+#include <utils/common/iodevices/OutputDevice.h>
 #include "ROEdge.h"
 #include "ROLane.h"
 #include "RONode.h"
@@ -366,12 +366,12 @@ RONet::openOutput(const OptionsCont& options) {
 void
 RONet::writeIntermodal(const OptionsCont& options, ROIntermodalRouter& router) const {
     if (options.exists("intermodal-network-output") && options.isSet("intermodal-network-output")) {
-        OutputDevice::createDeviceByOption("intermodal-network-output", "intermodal");
+        OptionsCont::createDeviceByOption("intermodal-network-output", "intermodal");
         router.writeNetwork(OutputDevice::getDevice(options.getString("intermodal-network-output")));
     }
     if (options.exists("intermodal-weight-output") && options.isSet("intermodal-weight-output")) {
-        OutputDevice::createDeviceByOption("intermodal-weight-output", "weights", "meandata_file.xsd");
-        OutputDevice& dev = OutputDevice::getDeviceByOption("intermodal-weight-output");
+        OptionsCont::createDeviceByOption("intermodal-weight-output", "weights", "meandata_file.xsd");
+        OutputDevice& dev = OptionsCont::getDeviceByOption("intermodal-weight-output");
         dev.openTag(SUMO_TAG_INTERVAL);
         dev.writeAttr(SUMO_ATTR_ID, "intermodalweights");
         dev.writeAttr(SUMO_ATTR_BEGIN, 0);
@@ -535,6 +535,13 @@ RONet::knowsVehicle(const std::string& id) const {
     return myVehIDs.find(id) != myVehIDs.end();
 }
 
+
+bool
+RONet::knowsVType(const std::string& id) const {
+    return myVehicleTypes.get(id) != nullptr || myVTypeDistDict.find(id) != myVTypeDistDict.end();
+}
+
+
 SUMOTime
 RONet::getDeparture(const std::string& vehID) const {
     auto it = myVehIDs.find(vehID);
@@ -629,6 +636,9 @@ RONet::checkFlows(SUMOTime time, MsgHandler* errorHandler) {
                         if (stop->until >= 0) {
                             stop->until += pars->depart - origDepart;
                         }
+                        if (stop->arrival >= 0) {
+                            stop->arrival += pars->depart - origDepart;
+                        }
                     }
                     pars->repetitionsDone++;
                     // try to build the vehicle
@@ -694,43 +704,47 @@ RONet::checkFlows(SUMOTime time, MsgHandler* errorHandler) {
 
 void
 RONet::createBulkRouteRequests(const RORouterProvider& provider, const SUMOTime time, const bool removeLoops) {
-    std::map<const int, std::vector<RORoutable*> > bulkVehs;
+    std::map<const int, std::map<SUMOVehicleClass, std::vector<RORoutable*> > > bulkVehs;
     int numBulked = 0;
+    int numGroups = 0;
     for (RoutablesMap::const_iterator i = myRoutables.begin(); i != myRoutables.end(); ++i) {
         if (i->first >= time) {
             break;
         }
         for (RORoutable* const routable : i->second) {
             const ROEdge* const depEdge = routable->getDepartEdge();
-            bulkVehs[depEdge->getNumericalID()].push_back(routable);
-            RORoutable* const first = bulkVehs[depEdge->getNumericalID()].front();
+            std::vector<RORoutable*>& group = bulkVehs[depEdge->getNumericalID()][routable->getVClass()];
+            if (group.empty()) {
+                numGroups++;
+            }
+            group.push_back(routable);
+            RORoutable* const first = group.front();
             numBulked++;
             if (first->getMaxSpeed() != routable->getMaxSpeed()) {
                 WRITE_WARNINGF(TL("Bulking different maximum speeds ('%' and '%') may lead to suboptimal routes."), first->getID(), routable->getID());
-            }
-            if (first->getVClass() != routable->getVClass()) {
-                WRITE_WARNINGF(TL("Bulking different vehicle classes ('%' and '%') may lead to invalid routes."), first->getID(), routable->getID());
             }
         }
     }
 #ifdef HAVE_FOX
     int workerIndex = 0;
 #endif
-    if ((int)bulkVehs.size() < numBulked) {
+    if (numGroups < numBulked) {
         WRITE_MESSAGE(TLF("Using bulk-mode for % entities from % origins", numBulked, bulkVehs.size()));
     }
-    for (std::map<const int, std::vector<RORoutable*> >::const_iterator i = bulkVehs.begin(); i != bulkVehs.end(); ++i) {
+    for (const auto& i : bulkVehs) {
 #ifdef HAVE_FOX
         if (myThreadPool.size() > 0) {
-            bool bulk = true;
-            for (RORoutable* const r : i->second) {
-                myThreadPool.add(new RoutingTask(r, removeLoops, myErrorHandler), workerIndex);
-                if (bulk) {
-                    myThreadPool.add(new BulkmodeTask(true), workerIndex);
-                    bulk = false;
+            for (const auto& j : i.second) {
+                bool bulk = true;
+                for (RORoutable* const r : j.second) {
+                    myThreadPool.add(new RoutingTask(r, removeLoops, myErrorHandler), workerIndex);
+                    if (bulk) {
+                        myThreadPool.add(new BulkmodeTask(true), workerIndex);
+                        bulk = false;
+                    }
                 }
+                myThreadPool.add(new BulkmodeTask(false), workerIndex);
             }
-            myThreadPool.add(new BulkmodeTask(false), workerIndex);
             workerIndex++;
             if (workerIndex == (int)myThreadPool.size()) {
                 workerIndex = 0;
@@ -738,11 +752,13 @@ RONet::createBulkRouteRequests(const RORouterProvider& provider, const SUMOTime 
             continue;
         }
 #endif
-        for (RORoutable* const r : i->second) {
-            r->computeRoute(provider, removeLoops, myErrorHandler);
-            provider.setBulkMode(true);
+        for (const auto& j : i.second) {
+            for (RORoutable* const r : j.second) {
+                r->computeRoute(provider, removeLoops, myErrorHandler);
+                provider.setBulkMode(true);
+            }
+            provider.setBulkMode(false);
         }
-        provider.setBulkMode(false);
     }
 }
 
@@ -815,6 +831,7 @@ RONet::saveAndRemoveRoutesUntil(OptionsCont& options, const RORouterProvider& pr
             break;
         }
         const SUMOTime minTime = MIN2(routableTime, containerTime);
+        myHaveProcessedRoutes = true;
         if (routableTime == minTime) {
             // check whether to print the output
             if (lastTime != routableTime && lastTime != -1) {

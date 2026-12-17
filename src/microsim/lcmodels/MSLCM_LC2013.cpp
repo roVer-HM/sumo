@@ -148,6 +148,9 @@ MSLCM_LC2013::initDerivedParameters() {
         myChangeProbThresholdRight = (long long int)((0.2 / mySpeedGainRight) / mySpeedGainParam * HYST_PRECISION);
         myChangeProbThresholdLeft = (long long int)(0.2 / mySpeedGainParam * HYST_PRECISION);
     }
+    // the keepRight threshold scales the probability increment as well, so its value only serves as a reference.
+    // It must not become infinite when speedGain is disabled because this would disable keepRight as well (#17793)
+    myKeepRightProbThreshold = (long long int)((0.2 / mySpeedGainRight) / (mySpeedGainParam <= 0 ? 1. : mySpeedGainParam) * HYST_PRECISION);
 }
 
 
@@ -281,6 +284,9 @@ MSLCM_LC2013::_patchSpeed(double min, const double wanted, double max, const MSC
     }
 
     const double coopWeight = MAX2(0.0, MIN2(1.0, myCooperativeSpeed));
+    int filter = (
+                     ((myOwnState & LCA_LEFT) != 0 ? LCA_MLEFT : 0) |
+                     ((myOwnState & LCA_RIGHT) != 0 ? LCA_MRIGHT : 0));
     for (auto i : myLCAccelerationAdvices) {
         double a = i.first;
         double v = myVehicle.getSpeed() + ACCEL2SPEED(a);
@@ -292,16 +298,25 @@ MSLCM_LC2013::_patchSpeed(double min, const double wanted, double max, const MSC
                                      //      VERY rarely (whenever a requested help-acceleration is really indicated by v=-1)
                                      //      this can lead to failing lane-change attempts, though)
                                      || v != -1)) {
-            if (i.second) {
+            if (i.second & LCA_CHANGE_TO_HELP) {
+                nVSafe = MIN2(v * coopWeight + (1 - coopWeight) * wanted, nVSafe);
+            } else if ((i.second & filter) != filter) {
+#ifdef DEBUG_PATCH_SPEED
+                if (DEBUG_COND) {
+                    std::cout << SIMTIME << " veh=" << myVehicle.getID() << " ignoring nVSafe=" << v
+                              << " (flag=" << toString((LaneChangeAction)i.second)
+                              << " state=" << toString((LaneChangeAction)myOwnState) << "\n";
+                }
+#endif
+                continue;
+            } else {
                 // own advice, no scaling needed
                 nVSafe = MIN2(v, nVSafe);
-            } else {
-                nVSafe = MIN2(v * coopWeight + (1 - coopWeight) * wanted, nVSafe);
             }
             gotOne = true;
 #ifdef DEBUG_PATCH_SPEED
             if (DEBUG_COND) {
-                std::cout << SIMTIME << " veh=" << myVehicle.getID() << " got nVSafe=" << nVSafe << " isOwn: " << i.second << " rawV=" << v << "\n";
+                std::cout << SIMTIME << " veh=" << myVehicle.getID() << " got nVSafe=" << nVSafe << " isOwn: " << toString((LaneChangeAction)i.second) << " rawV=" << v << "\n";
             }
 #endif
         } else {
@@ -437,7 +452,7 @@ MSLCM_LC2013::inform(void* info, MSVehicle* sender) {
     UNUSED_PARAMETER(sender);
     Info* pinfo = (Info*)info;
     assert(pinfo->first >= 0 || !MSGlobals::gSemiImplicitEulerUpdate);
-    addLCSpeedAdvice(pinfo->first, false);
+    addLCSpeedAdvice(pinfo->first, LCA_CHANGE_TO_HELP);
     myOwnState |= pinfo->second;
 #ifdef DEBUG_INFORMED
     if (DEBUG_COND) {
@@ -495,7 +510,9 @@ MSLCM_LC2013::informLeader(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
         // not overtaking
         return plannedSpeed;
     }
-    const double neighNextSpeed = nv->getSpeed() - ACCEL2SPEED(MAX2(1.0, -nv->getAcceleration()));
+    const double neighNextSpeed = MIN2(nv->getSpeed() - ACCEL2SPEED(MAX2(1.0, -nv->getAcceleration())),
+                                       // assume that we know when a neighboring vehicle intends to stop
+                                       nv->nextStopDist() <= nv->getLane()->getLength() ? nv->getCarFollowModel().minNextSpeed(nv->getSpeed(), nv) : nv->getSpeed());
     double neighNextGap;
     if (MSGlobals::gSemiImplicitEulerUpdate) {
         neighNextGap = neighLead.second + SPEED2DIST(neighNextSpeed - plannedSpeed);
@@ -588,7 +605,7 @@ MSLCM_LC2013::informLeader(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
                               << "\n";
                 }
 #endif
-                addLCSpeedAdvice(nextSpeed);
+                addLCSpeedAdvice(nextSpeed, dir);
                 return nextSpeed;
             } else {
                 // leader is fast enough anyway
@@ -610,7 +627,7 @@ MSLCM_LC2013::informLeader(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
                               << "\n";
                 }
 #endif
-                addLCSpeedAdvice(targetSpeed);
+                addLCSpeedAdvice(targetSpeed, dir);
                 return plannedSpeed;
             }
         } else {
@@ -632,14 +649,14 @@ MSLCM_LC2013::informLeader(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
             if (nv->getWaitingSeconds() <= BLOCKER_IS_BLOCKED_TIME_THRESHOLD) {
                 msgPass.informNeighLeader(new Info(nv->getSpeed(), dir | LCA_AMBLOCKINGLEADER), &myVehicle);
             }
-            return -1;  // XXX: using -1 is ambiguous for the ballistic update! Currently this is being catched in patchSpeed() (Leo), consider returning INVALID_SPEED, refs. #2577
+            return -1;  // XXX: using -1 is ambiguous for the ballistic update! Currently this is being caught in patchSpeed() (Leo), consider returning INVALID_SPEED, refs. #2577
         }
     } else { // (remainUnblocked)
         // we are not blocked now. make sure we stay far enough from the leader
         const double targetSpeed = MAX2(
                                        myVehicle.getCarFollowModel().minNextSpeed(myVehicle.getSpeed(), &myVehicle),
                                        getCarFollowModel().followSpeed(&myVehicle, myVehicle.getSpeed(), neighNextGap, neighNextSpeed, nv->getCarFollowModel().getMaxDecel()));
-        addLCSpeedAdvice(targetSpeed);
+        addLCSpeedAdvice(targetSpeed, dir);
 #ifdef DEBUG_INFORMER
         if (DEBUG_COND) {
             std::cout << " not blocked by leader nv=" <<  nv->getID()
@@ -672,8 +689,19 @@ MSLCM_LC2013::informFollower(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
         std::cout << "\nINFORM_FOLLOWER"
                   << "\nspeed=" <<  myVehicle.getSpeed() << " planned=" << plannedSpeed << "\n";
     }
-
 #endif
+
+    // decide whether we will request help to cut in before the follower or allow to be overtaken
+    if (nv != nullptr && MSLCHelper::unwillingToHelp(myVehicle, plannedSpeed, *nv)) {
+        // @note: this check needs to come first because even if the follower is not blocking, getSpeedPreservingSecureGap may request a slow-down
+#ifdef DEBUG_INFORMER
+        if (DEBUG_COND) {
+            std::cout << "\n nv=" << nv->getID() << " not willing to help\n";
+        }
+#endif
+        return;
+    }
+
     if ((blocked & LCA_BLOCKED_BY_FOLLOWER) != 0 && nv != nullptr) {
         if (MSLCHelper::divergentRoute(myVehicle, *nv)) {
             //std::cout << SIMTIME << " ego=" << myVehicle.getID() << " ignoresDivergentBlockingFollower=" << nv->getID() << "\n";
@@ -685,7 +713,6 @@ MSLCM_LC2013::informFollower(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
                       << nv->getCarFollowModel().getSecureGap(nv, &myVehicle, nv->getSpeed(), myVehicle.getSpeed(), myVehicle.getCarFollowModel().getMaxDecel()) << " planned=" << plannedSpeed <<  "\n";
         }
 #endif
-
         // are we fast enough to cut in without any help?
         if (MAX2(plannedSpeed, 0.) - nv->getSpeed() >= HELP_OVERTAKE) {
             const double neededGap = nv->getCarFollowModel().getSecureGap(nv, &myVehicle, nv->getSpeed(), plannedSpeed, myVehicle.getCarFollowModel().getMaxDecel());
@@ -701,8 +728,6 @@ MSLCM_LC2013::informFollower(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
                 return;
             }
         }
-
-        // decide whether we will request help to cut in before the follower or allow to be overtaken
 
         // PARAMETERS
         // assume other vehicle will assume the equivalent of 1 second of
@@ -990,7 +1015,7 @@ MSLCM_LC2013::informFollower(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
             // speed difference to create a sufficiently large gap
             const double needDV = overtakeDist / remainingSeconds;
             // make sure the deceleration is not to strong (XXX: should be assured in finalizeSpeed -> TODO: remove the MAX2 if agreed) -> prob with possibly non-existing maximal deceleration for som CF Models(?) Refs. #2578
-            addLCSpeedAdvice(MAX2(vhelp - needDV, myVehicle.getSpeed() - ACCEL2SPEED(myVehicle.getCarFollowModel().getMaxDecel())));
+            addLCSpeedAdvice(MAX2(vhelp - needDV, myVehicle.getSpeed() - ACCEL2SPEED(myVehicle.getCarFollowModel().getMaxDecel())), dir);
 
 #ifdef DEBUG_INFORMER
             if (DEBUG_COND) {
@@ -1021,8 +1046,8 @@ MSLCM_LC2013::informFollower(MSAbstractLaneChangeModel::MSLCMessager& msgPass,
 
 
 void
-MSLCM_LC2013::prepareStep() {
-    MSAbstractLaneChangeModel::prepareStep();
+MSLCM_LC2013::prepareStep(SumoRNG* rng) {
+    MSAbstractLaneChangeModel::prepareStep(rng);
     // keep information about strategic change direction
     if (!isChangingLanes()) {
         myOwnState = (myOwnState & LCA_STRATEGIC) ? (myOwnState & LCA_WANTS_LANECHANGE) : 0;
@@ -1048,7 +1073,7 @@ MSLCM_LC2013::prepareStep() {
             // random drift
             double deltaPosLat = OUProcess::step(oldPosLat,
                                                  myVehicle.getActionStepLengthSecs(),
-                                                 MAX2(NUMERICAL_EPS, (1 - mySigma) * 100), mySigma) - oldPosLat;
+                                                 MAX2(NUMERICAL_EPS, (1 - mySigma) * 100), mySigma, rng) - oldPosLat;
             deltaPosLat = MAX2(MIN2(deltaPosLat, maxDist), -maxDist);
             scaledDelta = deltaPosLat * myVehicle.getSpeed() / myVehicle.getLane()->getSpeedLimit();
         }
@@ -1109,7 +1134,9 @@ MSLCM_LC2013::_wantsChange(
     assert(laneOffset == 1 || laneOffset == -1);
     const SUMOTime currentTime = MSNet::getInstance()->getCurrentTimeStep();
     // compute bestLaneOffset
-    MSVehicle::LaneQ curr, neigh, best;
+    const MSVehicle::LaneQ* curr = nullptr;
+    const MSVehicle::LaneQ* neigh = nullptr;
+    const MSVehicle::LaneQ* best = nullptr;
     int bestLaneOffset = 0;
     // What do these "dists" mean? Please comment. (Leo) Ad: I now think the following:
     // currentDist is the distance that the vehicle can go on its route without having to
@@ -1136,11 +1163,11 @@ MSLCM_LC2013::_wantsChange(
         //}
         if (preb[p].lane == prebLane && p + laneOffset >= 0) {
             assert(p + prebOffset < (int)preb.size());
-            curr = preb[p];
-            neigh = preb[p + prebOffset];
-            currentDist = curr.length;
-            neighDist = neigh.length;
-            bestLaneOffset = curr.bestLaneOffset;
+            curr = &preb[p];
+            neigh = &preb[p + prebOffset];
+            currentDist = curr->length;
+            neighDist = neigh->length;
+            bestLaneOffset = curr->bestLaneOffset;
             if (bestLaneOffset == 0 && preb[p + prebOffset].bestLaneOffset == 0 && !checkOpposite) {
 #ifdef DEBUG_WANTS_CHANGE
                 if (DEBUG_COND) {
@@ -1153,14 +1180,14 @@ MSLCM_LC2013::_wantsChange(
 #endif
                 bestLaneOffset = prebOffset;
             }
-            best = preb[p + bestLaneOffset];
+            best = &preb[p + bestLaneOffset];
             currIdx = p;
             break;
         }
     }
-    assert(curr.lane != nullptr);
-    assert(neigh.lane != nullptr);
-    assert(best.lane != nullptr);
+    assert(curr->lane != nullptr);
+    assert(neigh->lane != nullptr);
+    assert(best->lane != nullptr);
     // direction specific constants
     const bool right = (laneOffset == -1);
     const double posOnLane = getForwardPos();
@@ -1244,8 +1271,9 @@ MSLCM_LC2013::_wantsChange(
     double laDist = myLookAheadSpeed * LOOK_FORWARD * myStrategicParam * (right ? 1 : myLookaheadLeft);
     laDist += myVehicle.getVehicleType().getLengthWithGap() *  2.;
     const bool hasStoppedLeader = leader.first != 0 && leader.first->isStopped() && leader.second < (currentDist - posOnLane);
-    const bool hasBidiLeader = myVehicle.getLane()->getBidiLane() != nullptr && MSLCHelper::isBidiLeader(leader.first, curr.bestContinuations);
-    const bool hasBidiNeighLeader = neighLane.getBidiLane() != nullptr && MSLCHelper::isBidiLeader(neighLead.first, neigh.bestContinuations);
+    const bool hasBidiLeader = myVehicle.getLane()->getBidiLane() != nullptr && MSLCHelper::isBidiLeader(leader.first, curr->bestContinuations);
+    const bool hasBidiNeighLeader = neighLane.getBidiLane() != nullptr && MSLCHelper::isBidiLeader(neighLead.first, neigh->bestContinuations);
+    const bool hasJunctionLeader = leader.first != nullptr && leader.first == neighLead.first;
 
     if (bestLaneOffset == 0 && hasBidiLeader) {
         // getting out of the way is enough to clear the blockage
@@ -1287,11 +1315,11 @@ MSLCM_LC2013::_wantsChange(
 
     // Next we assign to roundabout edges a larger distance than to normal edges
     // in order to decrease sense of lc urgency and induce higher usage of inner roundabout lanes.
-    const double roundaboutBonus = MSLCHelper::getRoundaboutDistBonus(myVehicle, myRoundaboutBonus, curr, neigh, best);
+    const double roundaboutBonus = MSLCHelper::getRoundaboutDistBonus(myVehicle, myRoundaboutBonus, *curr, *neigh, *best);
     currentDist += roundaboutBonus;
     neighDist += roundaboutBonus;
 
-    const double usableDist = MAX2(currentDist - posOnLane - best.occupation * JAM_FACTOR, driveToNextStop);
+    const double usableDist = MAX2(currentDist - posOnLane - best->occupation * JAM_FACTOR, driveToNextStop);
     //- (best.lane->getVehicleNumber() * neighSpeed)); // VARIANT 9 jfSpeed
     const double maxJam = MAX2(preb[currIdx + prebOffset].occupation, preb[currIdx].occupation);
     const double vMax = myVehicle.getLane()->getVehicleMaxSpeed(&myVehicle);
@@ -1314,8 +1342,8 @@ MSLCM_LC2013::_wantsChange(
                   << " currentDist=" << currentDist
                   << " usableDist=" << usableDist
                   << " bestLaneOffset=" << bestLaneOffset
-                  << " best.occupation=" << best.occupation
-                  << " best.length=" << best.length
+                  << " best.occupation=" << best->occupation
+                  << " best.length=" << best->length
                   << "\n roundaboutBonus=" << roundaboutBonus
                   << " maxJam=" << maxJam
                   << " neighDist=" << neighDist
@@ -1327,7 +1355,7 @@ MSLCM_LC2013::_wantsChange(
 #endif
 
     bool changeLeftToAvoidOvertakeRight = false;
-    if (changeToBest && bestLaneOffset == curr.bestLaneOffset
+    if (changeToBest && bestLaneOffset == curr->bestLaneOffset
             && currentDistDisallows(usableDist, bestLaneOffset, laDist)) {
         /// @brief we urgently need to change lanes to follow our route
         ret = ret | lca | LCA_STRATEGIC | LCA_URGENT;
@@ -1344,7 +1372,7 @@ MSLCM_LC2013::_wantsChange(
                     vSafe = MAX2(vSafe, nv->getSpeed());
                 }
                 thisLaneVSafe = MIN2(thisLaneVSafe, vSafe);
-                addLCSpeedAdvice(vSafe);
+                addLCSpeedAdvice(vSafe, myLca);
                 // only generate impulse for overtaking left shortly before braking would be necessary
                 const double deltaGapFuture = deltaV * 8;
                 const double vSafeFuture = getCarFollowModel().followSpeed(
@@ -1361,8 +1389,8 @@ MSLCM_LC2013::_wantsChange(
                               << " avoid overtaking on the right nv=" << nv->getID()
                               << " deltaV=" << deltaV
                               << " nvSpeed=" << nv->getSpeed()
-                              << " speedGainL=" << mySpeedGainProbabilityLeft / HYST_PRECISION
-                              << " speedGainR=" << mySpeedGainProbabilityRight / HYST_PRECISION
+                              << " speedGainL=" << (double)mySpeedGainProbabilityLeft / HYST_PRECISION
+                              << " speedGainR=" << (double)mySpeedGainProbabilityRight / HYST_PRECISION
                               << " planned acceleration =" << myLCAccelerationAdvices.back().first
                               << "\n";
                 }
@@ -1389,7 +1417,8 @@ MSLCM_LC2013::_wantsChange(
             currentDist = myVehicle.getPositionOnLane() + leader.second;
 #ifdef DEBUG_WANTS_CHANGE
             if (DEBUG_COND) {
-                std::cout << " veh=" << myVehicle.getID() << " overtake stopped leader=" << leader.first->getID()
+                std::cout << " veh=" << myVehicle.getID()
+                          << " overtake " << (hasBidiLeader ? "bidi" : "stopped") << " leader=" << leader.first->getID()
                           << " overtakeDist=" << overtakeDist
                           << " overtakeDist2=" << overtakeDist
                           << " hasFreeLane=" << hasFreeLane(laneOffset, neighLead)
@@ -1425,7 +1454,7 @@ MSLCM_LC2013::_wantsChange(
         } else if (bestLaneOffset == 0
                    && (leader.first == 0 || !leader.first->isStopped())
                    && !hasBidiLeader
-                   && neigh.bestContinuations.back()->getLinkCont().size() != 0
+                   && neigh->bestContinuations.back()->getLinkCont().size() != 0
                    && roundaboutBonus == 0
                    && !checkOpposite
                    && ((myStrategicParam >= 0 && neighDist < TURN_LANE_DIST)
@@ -1483,7 +1512,7 @@ MSLCM_LC2013::_wantsChange(
 
         // letting vehicles merge in at the end of the lane in case of counter-lane change, step#1
         //   if there is a leader and he wants to change to the opposite direction
-        const bool canContinue = curr.bestContinuations.size() > 1;
+        const bool canContinue = curr->bestContinuations.size() > 1;
         bool canReserve = MSLCHelper::updateBlockerLength(myVehicle, neighLead.first, lcaCounter, myLeftSpace - POSITION_EPS, canContinue, myLeadingBlockerLength);
         if (firstBlocked != neighLead.first) {
             canReserve &= MSLCHelper::updateBlockerLength(myVehicle, firstBlocked, lcaCounter, myLeftSpace - POSITION_EPS, canContinue, myLeadingBlockerLength);
@@ -1505,7 +1534,7 @@ MSLCM_LC2013::_wantsChange(
                                          //MAX2(STEPS2TIME(TS), (myLeftSpace-myLeadingBlockerLength) / MAX2(myLookAheadSpeed, NUMERICAL_EPS) / remainingLanes / urgency) :
                                          MAX2(STEPS2TIME(TS), myLeftSpace / MAX2(myLookAheadSpeed, NUMERICAL_EPS) / remainingLanes / urgency) :
                                          myVehicle.getInfluencer().changeRequestRemainingSeconds(currentTime));
-        if (!hasBidiNeighLeader) {
+        if (!hasBidiNeighLeader && !hasJunctionLeader) {
             const double plannedSpeed = informLeader(msgPass, blocked, myLca, neighLead, remainingSeconds);
             // NOTE: for the  ballistic update case negative speeds may indicate a stop request,
             //       while informLeader returns -1 in that case. Refs. #2577
@@ -1533,7 +1562,8 @@ MSLCM_LC2013::_wantsChange(
                           << " veh=" << myVehicle.getID()
                           << " myLeftSpace=" << myLeftSpace
                           << " remainingSeconds=" << remainingSeconds
-                          << " hasBidiNeighLeader\n";
+                          << " hasBidiNeighLeader=" << hasBidiNeighLeader
+                          << " hasJunctionLeader=" << hasJunctionLeader << "\n";
             }
 #endif
         }
@@ -1567,13 +1597,13 @@ MSLCM_LC2013::_wantsChange(
     inconvenience = MIN2(1.0, inconvenience);
 
     const bool speedGainInconvenient = inconvenience > myCooperativeParam;
-    const bool neighOccupancyInconvenient = neigh.lane->getBruttoOccupancy() > curr.lane->getBruttoOccupancy();
+    const bool neighOccupancyInconvenient = neigh->lane->getBruttoOccupancy() > curr->lane->getBruttoOccupancy();
 #ifdef DEBUG_WANTS_CHANGE
     if (DEBUG_COND) {
         std::cout << STEPS2TIME(currentTime)
                   << " veh=" << myVehicle.getID()
-                  << " speedGainL=" << mySpeedGainProbabilityLeft / HYST_PRECISION
-                  << " speedGainR=" << mySpeedGainProbabilityRight / HYST_PRECISION
+                  << " speedGainL=" << (double)mySpeedGainProbabilityLeft / HYST_PRECISION
+                  << " speedGainR=" << (double)mySpeedGainProbabilityRight / HYST_PRECISION
                   << " neighSpeedFactor=" << (thisLaneVSafe / neighLaneVSafe - 1)
                   << " inconvenience=" << inconvenience
                   << " speedInconv=" << speedGainInconvenient
@@ -1661,7 +1691,7 @@ MSLCM_LC2013::_wantsChange(
             if ((blocked & LCA_BLOCKED_BY_LEFT_FOLLOWER) && !right && mySpeedGainProbabilityLeft > (long long int)(mySpeedGainUrgency * HYST_PRECISION)) {
                 MSVehicle* nv = neighFollow.first;
                 const bool hasBidiNeighFollower = neighLane.getBidiLane() != nullptr && MSLCHelper::isBidiFollower(&myVehicle, nv);
-                if (nv != nullptr && !hasBidiNeighFollower) {
+                if (nv != nullptr && !hasBidiNeighFollower && !MSLCHelper::unwillingToHelp(myVehicle, myVehicle.getSpeed(), *nv)) {
                     const double helpSpeed = MAX2(nv->getCarFollowModel().minNextSpeed(nv->getSpeed(), nv), myVehicle.getSpeed() - 1);
                     msgPass.informNeighFollower(new Info(helpSpeed, myLca | LCA_AMBLOCKINGFOLLOWER), &myVehicle);
                 }
@@ -1752,8 +1782,7 @@ MSLCM_LC2013::_wantsChange(
                 fullSpeedDrivingSeconds = MIN2(fullSpeedDrivingSeconds, fullSpeedGap / (vMax - leader.first->getSpeed()));
             }
 
-            const double deltaProb = (myChangeProbThresholdRight == std::numeric_limits<long long int>::max()) ? 0 :
-                                     ((double)myChangeProbThresholdRight * (fullSpeedDrivingSeconds / acceptanceTime) / KEEP_RIGHT_TIME);
+            const double deltaProb = (double)myKeepRightProbThreshold * (fullSpeedDrivingSeconds / acceptanceTime) / KEEP_RIGHT_TIME;
             myKeepRightProbability -= (long long int)(myVehicle.getActionStepLengthSecs() * deltaProb);
 
             //std::cout << STEPS2TIME(currentTime)
@@ -1777,12 +1806,12 @@ MSLCM_LC2013::_wantsChange(
                           << " acceptanceTime=" << acceptanceTime
                           << " fullSpeedGap=" << fullSpeedGap
                           << " fullSpeedDrivingSeconds=" << fullSpeedDrivingSeconds
-                          << " dProb=" << deltaProb / HYST_PRECISION
-                          << " myKeepRightProbability=" << myKeepRightProbability / HYST_PRECISION
+                          << " dProb=" << (double)deltaProb / HYST_PRECISION
+                          << " myKeepRightProbability=" << (double)myKeepRightProbability / HYST_PRECISION
                           << "\n";
             }
 #endif
-            if ((long long int)((double)myKeepRightProbability * myKeepRightParam) < -myChangeProbThresholdRight) {
+            if ((long long int)((double)myKeepRightProbability * myKeepRightParam) < -myKeepRightProbThreshold) {
                 req = ret | lca | LCA_KEEPRIGHT;
                 if (!cancelRequest(req, laneOffset)) {
                     return ret | req;
@@ -1795,8 +1824,8 @@ MSLCM_LC2013::_wantsChange(
             std::cout << STEPS2TIME(currentTime)
                       << " veh=" << myVehicle.getID()
                       << " speed=" << myVehicle.getSpeed()
-                      << " speedGainL=" << mySpeedGainProbabilityLeft / HYST_PRECISION
-                      << " speedGainR=" << mySpeedGainProbabilityRight / HYST_PRECISION
+                      << " speedGainL=" << (double)mySpeedGainProbabilityLeft / HYST_PRECISION
+                      << " speedGainR=" << (double)mySpeedGainProbabilityRight / HYST_PRECISION
                       << " thisLaneVSafe=" << thisLaneVSafe
                       << " neighLaneVSafe=" << neighLaneVSafe
                       << " relativeGain=" << relativeGain
@@ -1840,8 +1869,8 @@ MSLCM_LC2013::_wantsChange(
             std::cout << STEPS2TIME(currentTime)
                       << " veh=" << myVehicle.getID()
                       << " speed=" << myVehicle.getSpeed()
-                      << " speedGainL=" << mySpeedGainProbabilityLeft / HYST_PRECISION
-                      << " speedGainR=" << mySpeedGainProbabilityRight / HYST_PRECISION
+                      << " speedGainL=" << (double)mySpeedGainProbabilityLeft / HYST_PRECISION
+                      << " speedGainR=" << (double)mySpeedGainProbabilityRight / HYST_PRECISION
                       << " thisLaneVSafe=" << thisLaneVSafe
                       << " neighLaneVSafe=" << neighLaneVSafe
                       << " relativeGain=" << relativeGain
@@ -1861,7 +1890,7 @@ MSLCM_LC2013::_wantsChange(
                 if ((req & LCA_URGENT) && (blocked & LCA_BLOCKED_BY_LEFT_FOLLOWER)) {
                     MSVehicle* nv = neighFollow.first;
                     const bool hasBidiNeighFollower = neighLane.getBidiLane() != nullptr && MSLCHelper::isBidiFollower(&myVehicle, nv);
-                    if (nv != nullptr && !hasBidiNeighFollower) {
+                    if (nv != nullptr && !hasBidiNeighFollower && !MSLCHelper::unwillingToHelp(myVehicle, myVehicle.getSpeed(), *nv)) {
                         const double helpSpeed = MAX2(nv->getCarFollowModel().minNextSpeed(nv->getSpeed(), nv), myVehicle.getSpeed() - 1);
                         msgPass.informNeighFollower(new Info(helpSpeed, myLca | LCA_AMBLOCKINGFOLLOWER), &myVehicle);
                     }
@@ -1871,7 +1900,7 @@ MSLCM_LC2013::_wantsChange(
         }
     }
     // --------
-    if (changeToBest && bestLaneOffset == curr.bestLaneOffset
+    if (changeToBest && bestLaneOffset == curr->bestLaneOffset
             && myStrategicParam >= 0
             && relativeGain >= 0
             && (right ? mySpeedGainProbabilityRight : mySpeedGainProbabilityLeft) > 0) {
@@ -1885,9 +1914,9 @@ MSLCM_LC2013::_wantsChange(
     if (DEBUG_COND) {
         std::cout << STEPS2TIME(currentTime)
                   << " veh=" << myVehicle.getID()
-                  << " speedGainL=" << mySpeedGainProbabilityLeft / HYST_PRECISION
-                  << " speedGainR=" << mySpeedGainProbabilityRight / HYST_PRECISION
-                  << " myKeepRightProbability=" << myKeepRightProbability / HYST_PRECISION
+                  << " speedGainL=" << (double)mySpeedGainProbabilityLeft / HYST_PRECISION
+                  << " speedGainR=" << (double)mySpeedGainProbabilityRight / HYST_PRECISION
+                  << " myKeepRightProbability=" << (double)myKeepRightProbability / HYST_PRECISION
                   << " thisLaneVSafe=" << thisLaneVSafe
                   << " neighLaneVSafe=" << neighLaneVSafe
                   << "\n";
@@ -1981,7 +2010,7 @@ MSLCM_LC2013::slowDownForBlocked(MSVehicle* blocked, int state) {
                 addLCSpeedAdvice(getCarFollowModel().followSpeed(
                                      &myVehicle, myVehicle.getSpeed(),
                                      gap - POSITION_EPS, blocked->getSpeed(),
-                                     blocked->getCarFollowModel().getMaxDecel()), false);
+                                     blocked->getCarFollowModel().getMaxDecel()), LCA_CHANGE_TO_HELP);
 
                 //(*blocked) = 0; // VARIANT_14 (furtherBlock)
 #ifdef DEBUG_SLOW_DOWN
@@ -2150,11 +2179,11 @@ MSLCM_LC2013::getParameter(const std::string& key) const {
         return toString(myMaxDistLatStanding);
         // access to internal state for debugging in sumo-gui (not documented since it may change at any time)
     } else if (key == "speedGainProbabilityRight") {
-        return toString(mySpeedGainProbabilityRight / HYST_PRECISION);
+        return toString((double)mySpeedGainProbabilityRight / HYST_PRECISION);
     } else if (key == "speedGainProbabilityLeft") {
-        return toString(mySpeedGainProbabilityLeft / HYST_PRECISION);
+        return toString((double)mySpeedGainProbabilityLeft / HYST_PRECISION);
     } else if (key == "keepRightProbability") {
-        return toString(-myKeepRightProbability / HYST_PRECISION);
+        return toString((double) - myKeepRightProbability / HYST_PRECISION);
     } else if (key == "lookAheadSpeed") {
         return toString(myLookAheadSpeed);
         // motivation relative to threshold
@@ -2163,7 +2192,7 @@ MSLCM_LC2013::getParameter(const std::string& key) const {
     } else if (key == "speedGainLP") {
         return toString(mySpeedGainProbabilityLeft / myChangeProbThresholdLeft);
     } else if (key == "keepRightP") {
-        return toString((double)myKeepRightProbability * myKeepRightParam / -(double)myChangeProbThresholdRight);
+        return toString((double)myKeepRightProbability * myKeepRightParam / -(double)myKeepRightProbThreshold);
     }
     throw InvalidArgument("Parameter '" + key + "' is not supported for laneChangeModel of type '" + toString(myModel) + "'");
 }

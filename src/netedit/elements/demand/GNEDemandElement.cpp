@@ -339,7 +339,7 @@ GNEDemandElement::getPopUpMenu(GUIMainWindow& app, GUISUMOAbstractView& parent) 
     // create popup
     GUIGLObjectPopupMenu* ret = new GUIGLObjectPopupMenu(app, parent, this);
     // build common options
-    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected);
+    buildPopUpMenuCommonOptions(ret, app, myNet->getViewNet(), myTagProperty->getTag(), mySelected, myNet->getViewNet()->getEditModes().isCurrentSupermodeDemand(), true);
     // show option to open demand element dialog
     if (myTagProperty->hasDialog()) {
         GUIDesigns::buildFXMenuCommand(ret, ("Open " + getTagStr() + " Dialog").c_str(), getACIcon(), &parent, MID_OPEN_ADDITIONAL_DIALOG);
@@ -449,7 +449,7 @@ bool
 GNEDemandElement::isValidDemandElementID(const std::string& value) const {
     if (!isTemplate() && (value == getID())) {
         return true;
-    } else if (SUMOXMLDefinitions::isValidVehicleID(value)) {
+    } else if (StringUtils::isValidVehicleID(value)) {
         return (myNet->getAttributeCarriers()->retrieveDemandElement(myTagProperty->getTag(), value, false) == nullptr);
     } else {
         return false;
@@ -463,7 +463,7 @@ GNEDemandElement::isValidDemandElementID(const std::vector<SumoXMLTag>& tags, co
         return true;
     } else if (!isTemplate() && (value == getID())) {
         return true;
-    } else if (SUMOXMLDefinitions::isValidVehicleID(value)) {
+    } else if (StringUtils::isValidVehicleID(value)) {
         return (myNet->getAttributeCarriers()->retrieveDemandElements(tags, value, false) == nullptr);
     } else {
         return false;
@@ -546,7 +546,7 @@ GNEDemandElement::drawJunctionLine(const GNEDemandElement* element) const {
     const double len = posA.distanceTo2D(posB);
     // push draw matrix
     GLHelper::pushMatrix();
-    // Start with the drawing of the area traslating matrix to origin
+    // Start with the drawing of the area translating matrix to origin
     drawInLayer(element->getType() + 0.1);
     // set trip color
     GLHelper::setColor(RGBColor::RED);
@@ -564,7 +564,7 @@ GNEDemandElement::drawStackLabel(const int number, const std::string& element, c
     const double contourWidth = (0.05 * exaggeration);
     // Push matrix
     GLHelper::pushMatrix();
-    // Traslate to  top
+    // Translate to top
     glTranslated(position.x(), position.y(), GLO_VEHICLELABELS);
     glRotated(rotation, 0, 0, -1);
     glTranslated((width * exaggeration * 0.5) + (0.35 * exaggeration) + 0.05, 0, 0);
