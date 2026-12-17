@@ -335,13 +335,13 @@ def get_options(args=None):
     if options.threads is None and os.cpu_count() is not None:
         options.threads = os.cpu_count() // 2
     if options.bbox is not None:
-        _bbox_str = options.bbox.split(",")
         try:
-            _bbox = [float(v) for v in _bbox_str]
+            _bbox = [float(v) for v in options.bbox.split(",")]
         except ValueError:
-            raise RuntimeError("open bound-box expected comma separated " +
-                               "list of floats [xmin,ymin,xmax,ymax] found: "+
-                               _bbox_str )
+            _bbox = None
+        if _bbox is None or len(_bbox) != 4:
+            raise RuntimeError("--bound-box expects a comma separated list of four floats "
+                               "xmin,ymin,xmax,ymax, found: '%s'" % options.bbox)
         options.bbox = _bbox
 
     return options
